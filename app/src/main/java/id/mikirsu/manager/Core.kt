@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -303,49 +304,125 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
         }
     } catch (e: Exception) { null }
 
+    private fun sha256(f: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun magicOk(f: File): Boolean = f.inputStream().use { i ->
+        val h = ByteArray(8); i.read(h) == 8 && String(h, Charsets.US_ASCII) == "ANDROID!"
+    }
+
+    // ---------- Pemeriksaan keselamatan sebelum patch (anti-brick) ----------
+    /** Mengembalikan (pemblokir, peringatan). Pemblokir menghentikan patch. */
+    suspend fun preflight(src: Uri?, kmi: String): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
+        val block = mutableListOf<String>(); val warn = mutableListOf<String>()
+        fun prop(k: String) = Sh.exec("getprop $k", root = false).text.trim()
+        val locked = prop("ro.boot.flash.locked"); val dev = prop("ro.boot.vbmeta.device_state")
+        if (locked == "1" || dev == "locked") block += "Bootloader masih terkunci: hasil patch tidak akan bisa boot. Buka kunci dulu."
+        else if (locked.isEmpty() && dev.isEmpty()) warn += "Status kunci bootloader tidak terbaca. Pastikan sudah di-unlock."
+        val kv = Regex("^(\\d+)\\.(\\d+)").find(System.getProperty("os.version") ?: "")
+        if (kv != null) {
+            val maj = kv.groupValues[1].toInt(); val min = kv.groupValues[2].toInt()
+            if (maj < 5 || (maj == 5 && min < 10)) block += "Kernel $maj.$min bukan GKI (butuh 5.10+): mode LKM tidak didukung."
+        }
+        val g = guessKmi()
+        if (g.isNotEmpty() && g != kmi) warn += "KMI dipilih ($kmi) beda dengan kernel terdeteksi ($g)."
+        if (prop("ro.product.manufacturer").equals("samsung", true)) warn += "Samsung: flash lewat Odin, dan vbmeta perlu dinonaktifkan."
+        if (src == null) {
+            if (!Sh.rootOk) block += "Tanpa root, pilih file boot.img atau init_boot.img."
+        } else try {
+            val cr = Sh.app.contentResolver
+            val h = ByteArray(64)
+            cr.openInputStream(src)?.use { i -> var off = 0; while (off < 64) { val n = i.read(h, off, 64 - off); if (n < 0) break; off += n } }
+            val magic = String(h, 0, 8, Charsets.US_ASCII)
+            when {
+                magic == "VNDRBOOT" -> block += "Ini vendor_boot, bukan boot atau init_boot."
+                magic != "ANDROID!" -> block += "Bukan image boot Android (header ANDROID! tidak ada)."
+                else -> { val hv = h[40].toInt() and 0xFF; if (hv < 3) warn += "Header boot v$hv: perangkat non-GKI 2.0, pastikan cocok." }
+            }
+            val len = cr.openAssetFileDescriptor(src, "r")?.use { it.length } ?: -1L
+            if (len in 0 until (2L shl 20)) block += "Ukuran image terlalu kecil (${len / 1024} KB). Kemungkinan file rusak."
+        } catch (e: Exception) { block += "File tidak bisa dibaca." }
+        block to warn
+    }
+
     /** Patch image boot/init_boot kernel vanilla (GKI), mode LKM, lewat ksud. Tidak butuh root bila sumbernya file. */
     suspend fun patch(src: Uri?, kmi: String, flash: Boolean, log: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
-        val k = Sh.ksud ?: run { log("! libksud.so tidak ada di APK. Build ulang lewat workflow."); return@withContext false }
+        val (blocks, _) = preflight(src, kmi)
+        if (blocks.isNotEmpty()) { blocks.forEach { log("! $it") }; return@withContext false }
+        val k = Sh.ksud ?: run { log("! libksud.so tidak ada di APK. Build lewat workflow."); return@withContext false }
         val root = Sh.rootOk
+        val ts = System.currentTimeMillis() / 1000
         val work = File(Sh.app.cacheDir, "patch").apply { deleteRecursively(); mkdirs() }
         val img = File(work, "boot.img")
+        var part = ""; var slot = ""
         if (src != null) {
             log("> Menyalin image pilihan")
             val ok = Sh.app.contentResolver.openInputStream(src)?.use { i -> img.outputStream().use { i.copyTo(it) }; true } ?: false
             if (!ok) { log("! Tidak bisa membuka file"); return@withContext false }
+            saveToDownloads(img, "mikirsu_original_$ts.img")?.let { log("> Salinan asli disimpan: $it (simpan baik-baik)") }
         } else {
-            if (!root) { log("! Butuh root untuk mengambil dari perangkat. Pilih file boot.img."); return@withContext false }
-            val slot = Sh.exec("getprop ro.boot.slot_suffix").text.trim()
-            val part = if (Sh.exec("[ -e /dev/block/by-name/init_boot$slot ]").ok) "init_boot" else "boot"
-            log("> Membaca partisi $part$slot")
-            Sh.exec("chmod 777 ${q(work.absolutePath)}")
-            val r = Sh.exec("dd if=/dev/block/by-name/$part$slot of=${q(img.absolutePath)} && chmod 666 ${q(img.absolutePath)}")
-            if (!r.ok) { log("! Gagal membaca partisi"); return@withContext false }
+            slot = Sh.exec("getprop ro.boot.slot_suffix").text.trim()
+            part = if (Sh.exec("[ -e /dev/block/by-name/init_boot$slot ]").ok) "init_boot" else "boot"
+            val bk = "/sdcard/Download/mikirsu_backup_${part}${slot}_$ts.img"
+            log("> Mencadangkan $part$slot ke $bk")
+            val b = Sh.exec("dd if=/dev/block/by-name/$part$slot of=${q(bk)} && sync")
+            if (!b.ok) { log("! Cadangan gagal. Patch dibatalkan demi keamanan."); return@withContext false }
+            Store.setS("bk_path", bk); Store.setS("bk_part", "$part$slot")
+            Sh.exec("cp ${q(bk)} ${q(img.absolutePath)} && chmod 666 ${q(img.absolutePath)}")
+            if (!img.exists() || !magicOk(img)) { log("! Dump partisi tidak valid. Dibatalkan."); return@withContext false }
         }
-        val doFlash = flash && root
         log("> ksud boot-patch (KMI $kmi)")
-        val r = Sh.exec(
-            "cd ${q(work.absolutePath)} && $k boot-patch -b ${q(img.absolutePath)} --kmi $kmi -o ${q(work.absolutePath)}${if (doFlash) " --flash" else ""} 2>&1",
-            root = root, onLine = log
-        )
+        val r = Sh.exec("cd ${q(work.absolutePath)} && $k boot-patch -b ${q(img.absolutePath)} --kmi $kmi -o ${q(work.absolutePath)} 2>&1", root = false, onLine = log)
         if (!r.ok) { log("! boot-patch gagal (kode ${r.code})"); return@withContext false }
-        if (doFlash) { log("> Selesai. Reboot untuk menerapkan."); return@withContext true }
-        val name = "mikirsu_patched_${System.currentTimeMillis() / 1000}.img"
-        if (root) {
-            val c = Sh.exec("f=§(ls -t ${q(work.absolutePath)}/*patched*.img | head -1); cp \"§f\" /sdcard/Download/$name".replace('§', '$'))
-            log(if (c.ok) "> Disimpan: Download/$name" else "! Gagal menyalin hasil")
-            return@withContext c.ok
-        }
         val out = work.listFiles()?.filter { it.name.contains("patched") && it.name.endsWith(".img") }?.maxByOrNull { it.lastModified() }
         if (out == null) { log("! File hasil tidak ditemukan"); return@withContext false }
-        val saved = saveToDownloads(out, name)
+        // validasi hasil
+        if (!magicOk(out) || out.length() < (2L shl 20) || out.length() < img.length() / 2) {
+            log("! Hasil patch tidak valid (header/ukuran). Tidak disimpan."); return@withContext false
+        }
+        log("> Hasil valid: ${out.length() / 1024} KB")
+        if (flash && src == null && root) {
+            val dev = "/dev/block/by-name/$part$slot"
+            val psz = Sh.exec("blockdev --getsize64 $dev").text.trim().toLongOrNull()
+            if (psz != null && out.length() > psz) { log("! Hasil lebih besar dari partisi. Dibatalkan."); return@withContext false }
+            val sha = sha256(out)
+            log("> Flash ke $part$slot")
+            val w = Sh.exec("dd if=${q(out.absolutePath)} of=$dev && sync")
+            val chk = Sh.exec("head -c ${out.length()} $dev | sha256sum").text.trim().substringBefore(' ')
+            if (!w.ok || chk != sha) {
+                log("! Verifikasi gagal. Mengembalikan cadangan…")
+                Sh.exec("dd if=${q(Store.s("bk_path", ""))} of=$dev && sync")
+                log("! Cadangan dikembalikan. Tidak ada perubahan pada boot.")
+                return@withContext false
+            }
+            log("> Terverifikasi (SHA-256 cocok)")
+            log("> Selesai. Reboot untuk menerapkan.")
+            return@withContext true
+        }
+        val saved = saveToDownloads(out, "mikirsu_patched_$ts.img")
         log(if (saved != null) "> Disimpan: $saved" else "! Gagal menyimpan ke Download")
         saved != null
     }
 
     suspend fun restore(log: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        if (!Sh.rootOk) { log("! Butuh root. Tanpa root, flash file mikirsu_original dari Download lewat fastboot."); return@withContext false }
+        val bk = Store.s("bk_path", ""); val part = Store.s("bk_part", "")
+        if (bk.isNotEmpty() && part.isNotEmpty() && Sh.exec("[ -f ${q(bk)} ]").ok) {
+            val dev = "/dev/block/by-name/$part"
+            log("> Memulihkan $part dari cadangan")
+            val sz = Sh.exec("wc -c < ${q(bk)}").text.trim().toLongOrNull()
+            val w = Sh.exec("dd if=${q(bk)} of=$dev && sync")
+            val want = Sh.exec("sha256sum ${q(bk)}").text.substringBefore(' ').trim()
+            val got = if (sz != null) Sh.exec("head -c $sz $dev | sha256sum").text.substringBefore(' ').trim() else ""
+            val ok = w.ok && want.isNotEmpty() && want == got
+            log(if (ok) "> Boot asli dipulihkan dan terverifikasi. Reboot." else "! Verifikasi gagal")
+            return@withContext ok
+        }
         val k = Sh.ksud
-        if (k == null || !Sh.rootOk) { log("! Butuh root dan libksud.so"); return@withContext false }
+        if (k == null) { log("! Tidak ada cadangan dan libksud.so"); return@withContext false }
         Sh.exec("$k boot-restore --flash 2>&1", onLine = log).ok
     }
 }

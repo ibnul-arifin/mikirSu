@@ -20,6 +20,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,13 +79,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -150,26 +156,24 @@ fun Home(vm: VM) {
         item(key = "top") {
             Column {
                 TopBar(right = {
-                    Box {
+                    if (vm.installed) Box {
                         IconBtn("power") { menu = true }
                         DropdownMenu(menu, { menu = false }) {
                             listOf(
                                 "Mulai ulang" to "", "Mulai ulang cepat" to "soft", "Reboot paksa" to "force",
                                 "Mulai ulang ke Recovery" to "recovery", "Mulai ulang ke Bootloader" to "bootloader",
                                 "Mulai ulang ke Download" to "download", "Mulai ulang ke EDL" to "edl"
-                            ).forEach { (t, m) ->
-                                DropdownMenuItem(text = { Text(t) }, onClick = {
-                                    menu = false
-                                    if (vm.installed) vm.reboot(m, t) else vm.toast("Butuh root. Patch dulu")
-                                })
-                            }
+                            ).forEach { (t, m) -> DropdownMenuItem(text = { Text(t) }, onClick = { menu = false; vm.reboot(m, t) }) }
                         }
                     }
                 })
-                Title("mikirSU", 38)
+                Row(Modifier.padding(start = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Image(painterResource(R.drawable.logo), null, Modifier.size(48.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                    Text("mikirSU", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
-        item(key = "hero") { Hero(vm) }
+        item(key = "hero") { if (vm.installed) Hero(vm) else NotInstalledCard(vm) }
         if (vm.installed) {
             item(key = "stats") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,28 +182,19 @@ fun Home(vm: VM) {
                 }
             }
             item(key = "health") { Health(vm.health) }
-        } else item(key = "guide") {
-            Pane(RoundedCornerShape(28.dp)) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Cara memasang", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("1. Ketuk kartu di atas, pilih Patch.", color = cs.onSurfaceVariant)
-                    Text("2. Pilih boot.img atau init_boot.img dari firmware perangkatmu.", color = cs.onSurfaceVariant)
-                    Text("3. Flash hasilnya (fastboot, Odin, atau TWRP), lalu reboot.", color = cs.onSurfaceVariant)
-                    Text("4. Buka mikirSU lagi dan beri izin root. Statusnya berubah jadi Berfungsi.", color = cs.onSurfaceVariant)
-                }
-            }
+            i?.tripped?.let { tr -> item(key = "trip") { TripCard(vm, tr) } }
         }
-        i?.tripped?.let { tr -> item(key = "trip") { TripCard(vm, tr) } }
         item(key = "info") {
             Pane(RoundedCornerShape(28.dp)) {
                 Column(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
-                    listOf(
+                    val rows = if (vm.installed) listOf(
                         "Versi manajer" to (i?.manager ?: "-"), "Versi kernel" to (i?.kernel ?: "-"),
                         "ksud" to (i?.ksud ?: "-"), "SELinux" to (i?.selinux ?: "-"),
                         "Pelindung bootloop" to if (i?.guard == true) "Terpasang" else "Belum",
                         "Tombol darurat" to if (i?.keys == true) "Aktif" else "Mati",
                         "Fingerprint" to (i?.fingerprint ?: "-")
-                    ).forEach { (k, v) ->
+                    ) else listOf("Versi manajer" to (i?.manager ?: BuildConfig.VERSION_NAME), "Versi kernel" to (i?.kernel ?: System.getProperty("os.version").orEmpty()))
+                    rows.forEach { (k, v) ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(k, color = cs.onSurfaceVariant, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Spacer(Modifier.width(16.dp))
@@ -208,6 +203,43 @@ fun Home(vm: VM) {
                     }
                 }
             }
+        }
+    }
+}
+
+private fun cookiePath(size: Size): Path {
+    val p = Path(); val n = 9; val steps = 220
+    val cx = size.width / 2; val cy = size.height / 2
+    val r0 = size.minDimension / 2 / 1.08f
+    for (k in 0..steps) {
+        val a = k * 2 * Math.PI / steps
+        val rr = r0 * (1f + 0.08f * Math.cos(n * a).toFloat())
+        val x = cx + rr * Math.cos(a).toFloat(); val y = cy + rr * Math.sin(a).toFloat()
+        if (k == 0) p.moveTo(x, y) else p.lineTo(x, y)
+    }
+    p.close(); return p
+}
+
+@Composable
+private fun NotInstalledCard(vm: VM) {
+    val cs = MaterialTheme.colorScheme
+    val src = remember { MutableInteractionSource() }
+    val pr by src.collectIsPressedAsState()
+    val r by animateDpAsState(if (pr) 44.dp else 32.dp, label = "r")
+    val inf = rememberInfiniteTransition(label = "ni")
+    val rot by inf.animateFloat(0f, 360f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "rot")
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(r)).background(cs.primaryContainer)
+            .clickable(interactionSource = src, indication = ripple()) { vm.showPatch = true }.padding(24.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        Box(Modifier.size(88.dp), Alignment.Center) {
+            Canvas(Modifier.fillMaxSize().graphicsLayer { rotationZ = rot }) { drawPath(cookiePath(size), cs.primary) }
+            Ic("wand", tint = cs.onPrimary, size = 36.dp)
+        }
+        Column {
+            Text("Tidak terpasang", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer)
+            Text("Ketuk untuk memasang", fontSize = 15.sp, color = cs.onPrimaryContainer.copy(alpha = 0.8f))
         }
     }
 }
@@ -318,6 +350,8 @@ fun PatchSheet(vm: VM) {
     val cs = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val root = vm.installed
+    val fromDevice = root && vm.patchSrc == null
+    LaunchedEffect(Unit) { vm.runPreflight() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
             val n = ctx.contentResolver.query(u, null, null, null, null)?.use { c ->
@@ -329,64 +363,58 @@ fun PatchSheet(vm: VM) {
     ModalBottomSheet(onDismissRequest = { if (!vm.patching) vm.showPatch = false }, containerColor = cs.surface) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(if (root) "Patch dan pemeliharaan" else "Pasang mikirSU", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text(
-                if (root) "Perbarui patch, pindai ulang, atau pulihkan boot asli."
-                else "Patch image boot kernel vanilla (GKI) agar root aktif. Setelah di-flash, manager langsung berfungsi.",
-                color = cs.onSurfaceVariant, fontSize = 14.sp
-            )
+            Text(if (root) "Patch" else "Pasang", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
             if (Sh.ksud == null) Pane(RoundedCornerShape(20.dp), color = cs.errorContainer) {
-                Text("libksud.so tidak ada di APK ini. Build lewat GitHub Actions agar ikut terbawa.", Modifier.padding(14.dp), color = cs.onErrorContainer, fontSize = 13.sp)
+                Text("libksud.so tidak ada di APK ini. Build lewat GitHub Actions.", Modifier.padding(14.dp), color = cs.onErrorContainer, fontSize = 13.sp)
             }
-            Pane(rs(24, 24, 8, 8)) {
+            Pane(rs(26, 26, 8, 8)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("1. Sumber image", fontWeight = FontWeight.Bold)
+                    Text("Sumber", fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (root) Chip("Dari perangkat", vm.patchSrc == null) { vm.pickPatch(null, "") }
+                        if (root) Chip("Dari perangkat", vm.patchSrc == null) { vm.pickPatch(null, ""); vm.patchFlash = vm.patchFlash }
                         Chip(if (vm.patchSrc != null) vm.patchName else "Pilih boot.img / init_boot.img", vm.patchSrc != null) { pick.launch(arrayOf("*/*")) }
                     }
                 }
             }
-            Pane(rs(8, 8, 8, 8)) {
+            Pane(if (fromDevice) rs(8, 8, 8, 8) else rs(8, 8, 26, 26)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("2. KMI kernel", fontWeight = FontWeight.Bold)
+                    Text("KMI", fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Backend.KMIS.forEach { k -> Chip(k, vm.kmi == k) { vm.kmi = k } }
+                        Backend.KMIS.forEach { k -> Chip(k, vm.kmi == k) { vm.setKmi(k) } }
                     }
-                    val g = Backend.guessKmi()
-                    if (g.isNotEmpty()) Text("Terdeteksi dari kernel: $g", color = cs.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
-            Pane(rs(8, 8, 24, 24)) {
+            if (fromDevice) Pane(rs(8, 8, 26, 26)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("3. Hasil", fontWeight = FontWeight.Bold)
+                    Text("Hasil", fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Chip("Simpan ke Download", !vm.patchFlash || !root) { vm.patchFlash = false }
-                        if (root) Chip("Flash ke slot aktif", vm.patchFlash) { vm.patchFlash = true }
+                        Chip("Simpan ke Download", !vm.patchFlash) { vm.patchFlash = false }
+                        Chip("Flash terverifikasi", vm.patchFlash) { vm.patchFlash = true }
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(2.dp))
+            vm.pfBlock.forEach { t -> Pane(RoundedCornerShape(18.dp), color = cs.errorContainer) { Text(t, Modifier.padding(14.dp), color = cs.onErrorContainer, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) } }
+            vm.pfWarn.forEach { t -> Pane(RoundedCornerShape(18.dp), color = cs.tertiaryContainer) { Text(t, Modifier.padding(14.dp), color = cs.onTertiaryContainer, fontSize = 13.sp) } }
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val can = !vm.patching && vm.pfBlock.isEmpty()
                 Box(
                     Modifier.weight(1f).height(56.dp).press(RoundedCornerShape(28.dp)) { if (!vm.patching) vm.startPatch() }
-                        .background(if (vm.patching) cs.surfaceContainerHighest else cs.primary), Alignment.Center
-                ) { Text(if (vm.patching) "Memproses…" else "Mulai patch", fontWeight = FontWeight.Bold, color = if (vm.patching) cs.onSurface else cs.onPrimary) }
+                        .background(if (can) cs.primary else cs.surfaceContainerHighest), Alignment.Center
+                ) { Text(if (vm.patching) "Memproses…" else "Mulai patch", fontWeight = FontWeight.Bold, color = if (can) cs.onPrimary else cs.onSurfaceVariant) }
                 if (root) {
-                    PillBtn("refresh", "Pindai") { vm.refresh(); vm.toast("Memindai ulang") }
+                    PillBtn("refresh", "Pindai") { vm.refresh() }
                     PillBtn("log", "Pulihkan") { if (!vm.patching) vm.startRestore() }
                 }
             }
-            if (vm.patching) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (vm.plog.isNotEmpty()) Pane(RoundedCornerShape(22.dp), color = cs.surfaceContainerHigh) {
+            if (vm.patching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+            if (vm.plog.isNotEmpty()) Pane(RoundedCornerShape(22.dp), Modifier.padding(top = 6.dp), cs.surfaceContainerHigh) {
                 Text(vm.plog.joinToString("\n"), Modifier.padding(14.dp), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             }
-            if (vm.patchOk == true && (!root || !vm.patchFlash)) Pane(RoundedCornerShape(22.dp), color = cs.secondaryContainer) {
-                Text(
-                    "Flash hasilnya dari folder Download. Contoh: fastboot flash init_boot <file>.img (atau boot), atau lewat TWRP/Odin. Lalu reboot dan buka mikirSU lagi.",
-                    Modifier.padding(14.dp), color = cs.onSecondaryContainer, fontSize = 13.sp
-                )
+            if (vm.patchOk == true && !(fromDevice && vm.patchFlash)) Pane(RoundedCornerShape(22.dp), Modifier.padding(top = 6.dp), cs.secondaryContainer) {
+                Text("Flash file hasil dari Download, mis. fastboot flash init_boot <file>.img", Modifier.padding(14.dp), color = cs.onSecondaryContainer, fontSize = 13.sp)
             }
         }
     }
@@ -587,20 +615,12 @@ fun Modules(vm: VM) {
             if (vm.installed) itemsIndexed(list, key = { _, m -> m.id }) { idx, m ->
                 val shape = if (idx % 2 == 0) RoundedCornerShape(28.dp) else rs(28, 10, 28, 28)
                 Column(Modifier.fillMaxWidth().clip(shape).background(cs.surfaceContainer).alpha(if (m.removing) 0.55f else 1f).animateContentSize()) {
-                    if (m.banner != null) {
-                        Box(Modifier.fillMaxWidth().height(140.dp)) {
-                            BannerImg(m.banner, Modifier.fillMaxSize())
-                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
-                            Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-                                Text(m.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Text("${m.version}, ${m.author}", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) { MSwitch(m.enabled) { vm.toggleMod(m) } }
-                        }
-                    } else Row(Modifier.fillMaxWidth().padding(16.dp, 16.dp, 16.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (m.banner != null) BannerImg(m.banner, Modifier)
+                    Row(Modifier.fillMaxWidth().padding(16.dp, 16.dp, 16.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(m.name, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            Text("${m.version}, ${m.author}", color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            val sub = listOf(m.version, m.author).filter { it.isNotBlank() }.joinToString(", ")
+                            if (sub.isNotEmpty()) Text(sub, color = cs.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                         MSwitch(m.enabled) { vm.toggleMod(m) }
                     }
@@ -693,23 +713,23 @@ fun SettingsScreen(vm: VM) {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item(key = "head") { Column { TopBar(); Title("Setelan", 30) } }
-        itemsIndexed(feats, key = { _, d -> d.key }) { i, d ->
+        if (vm.installed) itemsIndexed(feats, key = { _, d -> d.key }) { i, d ->
             Row1(d, if (i == 0) rs(28, 28, 8, 8) else if (i == feats.lastIndex) rs(8, 8, 28, 28) else rs(8, 8, 8, 8)) { v -> vm.setFeature(d.key, d.feature, v) }
         }
-        item(key = "t1") { Text("Keselamatan", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp), color = cs.primary, fontWeight = FontWeight.Bold) }
-        item(key = "g1") {
+        if (vm.installed) item(key = "t1") { Text("Keselamatan", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp), color = cs.primary, fontWeight = FontWeight.Bold) }
+        if (vm.installed) item(key = "g1") {
             Row1(SetDef("shield", "Pelindung bootloop", "Boot gagal berulang: semua modul dimatikan otomatis", "boot_guard", true), rs(28, 28, 8, 8)) { vm.setGuardFlag("boot_guard", it) }
         }
-        item(key = "g1n") { Nums("Batas boot gagal", "boot_limit", 3, listOf(2, 3, 5), "x") }
-        item(key = "g2") {
+        if (vm.installed) item(key = "g1n") { Nums("Batas boot gagal", "boot_limit", 3, listOf(2, 3, 5), "x") }
+        if (vm.installed) item(key = "g2") {
             Row1(SetDef("power", "Reboot paksa tombol Power", "Tahan Power untuk reboot paksa saat UI hang atau crash", "key_force", true), rs(8, 8, 8, 8)) { vm.setGuardFlag("key_force", it) }
         }
-        item(key = "g2n") { Nums("Lama menahan", "key_force_sec", 8, listOf(5, 8, 12), " dtk") }
-        item(key = "g3") {
+        if (vm.installed) item(key = "g2n") { Nums("Lama menahan", "key_force_sec", 8, listOf(5, 8, 12), " dtk") }
+        if (vm.installed) item(key = "g3") {
             Row1(SetDef("refresh", "Recovery paksa", "Tahan Vol Atas + Vol Bawah, atau Vol Atas + Power, untuk reboot ke recovery", "key_rec", true), rs(8, 8, 8, 8)) { vm.setGuardFlag("key_rec", it) }
         }
-        item(key = "g3n") { Nums("Lama menahan", "key_rec_sec", 5, listOf(3, 5, 8), " dtk") }
-        item(key = "g4") {
+        if (vm.installed) item(key = "g3n") { Nums("Lama menahan", "key_rec_sec", 5, listOf(3, 5, 8), " dtk") }
+        if (vm.installed) item(key = "g4") {
             Pane(rs(8, 8, 28, 28), color = cs.surfaceContainerHigh) {
                 Text(
                     "Tombol darurat dijalankan oleh penjaga di sisi sistem (bukan oleh aplikasi), jadi tetap bekerja walau layar membeku. " +
@@ -719,8 +739,29 @@ fun SettingsScreen(vm: VM) {
             }
         }
         item(key = "t2") { Text("Tampilan", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp), color = cs.primary, fontWeight = FontWeight.Bold) }
-        item(key = "dyn") {
-            Row1(SetDef("gear", "Warna dinamis", "Ikuti warna wallpaper (Android 12+)", "dynamic", true), rs(28, 28, 8, 8)) { vm.setFlag("dynamic", it) }
+        item(key = "acc") {
+            Pane(rs(28, 28, 8, 8)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Warna", fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ACCENTS.forEachIndexed { i, (n, h) ->
+                            val fill = if (h < 0) Brush.sweepGradient(listOf(Color(0xFFEF5350), Color(0xFFFFCA28), Color(0xFF66BB6A), Color(0xFF29B6F6), Color(0xFF7E57C2), Color(0xFFEF5350)))
+                            else SolidColor(Color.hsl(h, 0.6f, 0.55f))
+                            Box(
+                                Modifier.size(50.dp).press(CircleShape) { vm.setAccent(i) }.background(fill)
+                                    .border(if (vm.accent == i) 3.dp else 0.dp, cs.onSurface, CircleShape),
+                                Alignment.Center
+                            ) { if (vm.accent == i) Ic("check", tint = Color.White) }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "amoled") {
+            Row1(SetDef("gear", "AMOLED hitam", "Latar hitam murni di mode gelap", "amoled", false), rs(8, 8, 8, 8)) { vm.setFlag("amoled", it); vm.setAmoled(it) }
+        }
+        item(key = "haptic") {
+            Row1(SetDef("power", "Getar saat ketuk", "Umpan getar halus pada navigasi bawah", "haptic", true), rs(8, 8, 8, 8)) { vm.setFlag("haptic", it) }
         }
         item(key = "theme") {
             Pane(rs(8, 8, 28, 28)) {
@@ -729,10 +770,10 @@ fun SettingsScreen(vm: VM) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Sistem", "Terang", "Gelap").forEachIndexed { i, t -> Chip(t, vm.themeMode == i) { vm.setTheme(i) } }
                     }
-                    Text("mikirSU ${BuildConfig.VERSION_NAME}", color = cs.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
         }
+        item(key = "ver") { Text("mikirSU ${BuildConfig.VERSION_NAME}", Modifier.padding(12.dp), color = cs.onSurfaceVariant, fontSize = 12.sp) }
     }
 }
 

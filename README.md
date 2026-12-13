@@ -33,3 +33,12 @@ Lokal: taruh `libksud.so` (arm64) di `app/src/main/jniLibs/arm64-v8a/`.
   bisa berbeda antar versi manajer.
 - ksud berlisensi GPL-2.0; APK yang membawanya sebaiknya open source.
 - Kode belum diuji di perangkat. Kirim log bila ada galat.
+
+## Pembaruan: keselamatan patch (anti-brick)
+Sebelum patch, mikirSU memeriksa: bootloader tidak terkunci, kernel GKI 5.10+, header image ANDROID! (bukan vendor_boot),
+ukuran wajar, dan KMI cocok. Jika ada yang merah, patch diblokir.
+- Sumber "Dari perangkat" (butuh root): partisi dicadangkan dulu ke Download, hasil patch divalidasi (header, ukuran, muat di partisi),
+  di-flash, lalu dibaca balik dan dicocokkan SHA-256. Bila tidak cocok, cadangan otomatis dikembalikan.
+- Sumber file: salinan asli disimpan ke Download (`mikirsu_original_*.img`) sebelum patch. Simpan baik-baik untuk jaga-jaga.
+- Tombol "Pulihkan" mengembalikan cadangan terakhir dengan verifikasi.
+- Belum dipatch: hanya menu Beranda dan Setelan yang tampil.

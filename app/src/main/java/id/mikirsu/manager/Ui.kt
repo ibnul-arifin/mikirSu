@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -79,32 +80,39 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // ---------- Tema ----------
+val ACCENTS = listOf("Dinamis" to -1f, "Biru" to 220f, "Ungu" to 265f, "Hijau" to 140f, "Merah" to 5f, "Oranye" to 28f, "Pink" to 330f)
+
+private fun schemeFromHue(h: Float, dark: Boolean) = if (dark) darkColorScheme(
+    primary = Color.hsl(h, 0.75f, 0.78f), onPrimary = Color.hsl(h, 0.6f, 0.17f),
+    primaryContainer = Color.hsl(h, 0.42f, 0.30f), onPrimaryContainer = Color.hsl(h, 0.9f, 0.9f),
+    secondaryContainer = Color.hsl((h + 12) % 360, 0.25f, 0.28f), onSecondaryContainer = Color.hsl(h, 0.5f, 0.9f),
+    tertiaryContainer = Color.hsl((h + 60) % 360, 0.32f, 0.30f), onTertiaryContainer = Color.hsl((h + 60) % 360, 0.8f, 0.9f),
+    background = Color.hsl(h, 0.12f, 0.09f), onBackground = Color.hsl(h, 0.1f, 0.9f),
+    surface = Color.hsl(h, 0.12f, 0.09f), onSurface = Color.hsl(h, 0.1f, 0.9f), onSurfaceVariant = Color.hsl(h, 0.08f, 0.72f),
+    surfaceContainer = Color.hsl(h, 0.12f, 0.135f), surfaceContainerHigh = Color.hsl(h, 0.12f, 0.175f),
+    surfaceContainerHighest = Color.hsl(h, 0.12f, 0.215f), outline = Color.hsl(h, 0.08f, 0.55f)
+) else lightColorScheme(
+    primary = Color.hsl(h, 0.55f, 0.40f), onPrimary = Color.White,
+    primaryContainer = Color.hsl(h, 0.85f, 0.90f), onPrimaryContainer = Color.hsl(h, 0.7f, 0.16f),
+    secondaryContainer = Color.hsl((h + 12) % 360, 0.45f, 0.89f), onSecondaryContainer = Color.hsl(h, 0.5f, 0.14f),
+    tertiaryContainer = Color.hsl((h + 60) % 360, 0.6f, 0.88f), onTertiaryContainer = Color.hsl((h + 60) % 360, 0.6f, 0.14f),
+    background = Color.hsl(h, 0.35f, 0.98f), onBackground = Color.hsl(h, 0.15f, 0.1f),
+    surface = Color.hsl(h, 0.35f, 0.98f), onSurface = Color.hsl(h, 0.15f, 0.1f), onSurfaceVariant = Color.hsl(h, 0.1f, 0.36f),
+    surfaceContainer = Color.hsl(h, 0.28f, 0.94f), surfaceContainerHigh = Color.hsl(h, 0.25f, 0.91f),
+    surfaceContainerHighest = Color.hsl(h, 0.22f, 0.88f), outline = Color.hsl(h, 0.08f, 0.5f)
+)
+
 @Composable
-fun MikirTheme(dark: Boolean, dynamic: Boolean, content: @Composable () -> Unit) {
+fun MikirTheme(dark: Boolean, accent: Int, amoled: Boolean, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val cs = when {
-        dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme(
-            primary = Color(0xFFB4C5F0), onPrimary = Color(0xFF1F3258),
-            primaryContainer = Color(0xFF3A4A70), onPrimaryContainer = Color(0xFFDCE2FF),
-            secondaryContainer = Color(0xFF3F4759), onSecondaryContainer = Color(0xFFDBE2F9),
-            tertiaryContainer = Color(0xFF5B3F5C), onTertiaryContainer = Color(0xFFFFD6FB),
-            background = Color(0xFF15171D), onBackground = Color(0xFFE4E6EE),
-            surface = Color(0xFF15171D), onSurface = Color(0xFFE4E6EE), onSurfaceVariant = Color(0xFFA3A8B8),
-            surfaceContainer = Color(0xFF20232B), surfaceContainerHigh = Color(0xFF292D38),
-            surfaceContainerHighest = Color(0xFF323744), outline = Color(0xFF8A8F9E)
-        )
-        else -> lightColorScheme(
-            primary = Color(0xFF3F5AA6), onPrimary = Color.White,
-            primaryContainer = Color(0xFFD9E1FF), onPrimaryContainer = Color(0xFF1B2A55),
-            secondaryContainer = Color(0xFFDBE2F9), onSecondaryContainer = Color(0xFF141B2C),
-            tertiaryContainer = Color(0xFFF1D9F2), onTertiaryContainer = Color(0xFF2B122E),
-            background = Color(0xFFF9F9FF), onBackground = Color(0xFF1A1C22),
-            surface = Color(0xFFF9F9FF), onSurface = Color(0xFF1A1C22), onSurfaceVariant = Color(0xFF5B5F6B),
-            surfaceContainer = Color(0xFFECEEF7), surfaceContainerHigh = Color(0xFFE0E3EE),
-            surfaceContainerHighest = Color(0xFFD5D8E3), outline = Color(0xFF757989)
-        )
+    var cs = when {
+        accent == 0 && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        else -> schemeFromHue(ACCENTS.getOrNull(accent)?.second?.takeIf { it >= 0 } ?: 220f, dark)
     }
+    if (dark && amoled) cs = cs.copy(
+        background = Color.Black, surface = Color.Black, surfaceContainer = Color(0xFF111114),
+        surfaceContainerHigh = Color(0xFF1A1A1F), surfaceContainerHighest = Color(0xFF24242A)
+    )
     MaterialTheme(colorScheme = cs, content = content)
 }
 
@@ -136,6 +144,7 @@ private val P = mapOf(
     "image" to "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 16l5-5 4 4 2-2 5 5M15 8.5v.01",
     "refresh" to "M20 12a8 8 0 1 1-2.5-5.8M20 4v4.5h-4.5",
     "chip" to "M9 6.5h6a2.500 2.500 0 0 1 2.500 2.500v6a2.500 2.500 0 0 1-2.500 2.500H9A2.500 2.500 0 0 1 6.500 15V9A2.500 2.500 0 0 1 9 6.500zM10 3v3.500M14 3v3.500M10 17.500V21M14 17.500V21M3 10h3.500M3 14h3.500M17.500 10H21M17.500 14H21",
+    "wand" to "M5 19l9-9M14 6l4 4M16 3v3M14.5 4.5h3M19.5 13v3M18 14.5h3M7 5v2M6 6h2",
     "file" to "M6 3.5h8l4 4V19a1.500 1.500 0 0 1-1.500 1.500h-10.500A1.500 1.500 0 0 1 4.500 19V5A1.500 1.500 0 0 1 6 3.500zM13.500 3.500V8h4.500"
 )
 private val cache = HashMap<String, ImageVector>()
@@ -211,14 +220,16 @@ fun BannerImg(src: String, mod: Modifier) {
     val bmp by produceState<ImageBitmap?>(null, src) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                if (src.startsWith("http")) {
-                    val bytes = java.net.URL(src).openStream().use { it.readBytes() }
-                    decodeSampled(bytes, null)
-                } else decodeSampled(null, src)
+                if (src.startsWith("http")) decodeSampled(java.net.URL(src).openStream().use { it.readBytes() }, null)
+                else decodeSampled(null, src)
             }.getOrNull()
         }
     }
-    bmp?.let { Image(it, null, mod, contentScale = ContentScale.Crop) }
+    // Banner ditampilkan apa adanya (rasio asli), hanya dibatasi agar tidak terlalu tinggi/pipih.
+    bmp?.let {
+        val r = (it.width.toFloat() / it.height).coerceIn(1.4f, 3.4f)
+        Image(it, null, mod.fillMaxWidth().aspectRatio(r), contentScale = ContentScale.Crop)
+    }
 }
 
 private fun decodeSampled(bytes: ByteArray?, path: String?): ImageBitmap? {
@@ -250,11 +261,15 @@ fun AppIcon(pkg: String, size: Dp) {
 fun NavBar(vm: VM, mod: Modifier) {
     val cs = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    val items = listOf(
-        Triple("home", "Beranda", null as Int?),
-        Triple("shield", "Superuser", vm.apps.count { it.allowed }),
-        Triple("mod", "Modul", vm.mods.size),
-        Triple("gear", "Setelan", null as Int?)
+    // (ikon, label, lencana, indeks tab)
+    val items = if (vm.installed) listOf(
+        listOf("home", "Beranda", null as Int?, 0),
+        listOf("shield", "Superuser", vm.apps.count { it.allowed }, 1),
+        listOf("mod", "Modul", vm.mods.size, 2),
+        listOf("gear", "Setelan", null as Int?, 3)
+    ) else listOf(
+        listOf("home", "Beranda", null as Int?, 0),
+        listOf("gear", "Setelan", null as Int?, 3)
     )
     Row(
         mod.fillMaxWidth().padding(horizontal = 12.dp).height(64.dp)
@@ -262,10 +277,11 @@ fun NavBar(vm: VM, mod: Modifier) {
             .background(cs.surfaceContainer).padding(horizontal = 6.dp),
         Arrangement.SpaceAround, Alignment.CenterVertically
     ) {
-        items.forEachIndexed { i, (ic, label, badge) ->
-            NavItem(ic, label, vm.tab == i, badge) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                vm.tab = i
+        items.forEach { it ->
+            val tabIdx = it[3] as Int
+            NavItem(it[0] as String, it[1] as String, vm.tab == tabIdx, it[2] as Int?) {
+                if (vm.flag("haptic", true)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                vm.tab = tabIdx
             }
         }
     }

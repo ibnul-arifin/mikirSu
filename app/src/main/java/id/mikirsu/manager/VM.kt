@@ -28,6 +28,10 @@ class VM(app: Application) : AndroidViewModel(app) {
     var showPatch by mutableStateOf(false)
     var themeMode by mutableIntStateOf(Store.s("theme", "0").toInt())
     var sortAllowed by mutableStateOf(true)
+    var accent by mutableIntStateOf(Store.s("accent", "0").toInt())
+    var amoled by mutableStateOf(Store.b("amoled", false))
+    var pfBlock by mutableStateOf<List<String>>(emptyList())
+    var pfWarn by mutableStateOf<List<String>>(emptyList())
     var locked by mutableStateOf(Store.b("locked", false))
     val profiles = mutableStateListOf<String>().apply { addAll(Store.profiles()) }
     private val flags = mutableStateMapOf<String, Boolean>()
@@ -248,10 +252,20 @@ class VM(app: Application) : AndroidViewModel(app) {
         if (installed) { Backend.installScripts(); Backend.keysApply() }
     }
 
-    fun pickPatch(u: Uri?, name: String) { patchSrc = u; patchName = name }
+    fun setAccent(i: Int) { accent = i; Store.setS("accent", i.toString()) }
+    fun setAmoled(b: Boolean) { amoled = b; Store.setB("amoled", b) }
+
+    fun runPreflight() {
+        viewModelScope.launch { val (b, w) = Backend.preflight(patchSrc, kmi); pfBlock = b; pfWarn = w }
+    }
+
+    fun setKmi(k: String) { kmi = k; runPreflight() }
+
+    fun pickPatch(u: Uri?, name: String) { patchSrc = u; patchName = name; if (u != null) patchFlash = false; runPreflight() }
 
     fun startPatch() {
         if (!installed && patchSrc == null) { toast("Pilih file boot.img dulu"); return }
+        if (pfBlock.isNotEmpty()) { toast("Perbaiki dulu peringatan merah"); return }
         plog.clear(); patching = true; patchOk = null
         viewModelScope.launch {
             val ok = Backend.patch(patchSrc, kmi, patchFlash) { plog.add(it) }

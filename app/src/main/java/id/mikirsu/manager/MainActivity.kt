@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
             val vm: VM = viewModel()
             val sys = isSystemInDarkTheme()
             val dark = when (vm.themeMode) { 1 -> false; 2 -> true; else -> sys }
-            MikirTheme(dark, vm.flag("dynamic", true)) { Root(vm) }
+            MikirTheme(dark, vm.accent, vm.amoled) { Root(vm) }
         }
     }
 }
@@ -65,6 +65,7 @@ fun Root(vm: VM) {
     val cs = MaterialTheme.colorScheme
     BackHandler(vm.tab != 0) { vm.tab = 0 }
     BackHandler(vm.profPkg != null || vm.showLogs) { if (vm.profPkg != null) vm.profPkg = null else vm.showLogs = false }
+    LaunchedEffect(vm.installed) { if (!vm.installed && vm.tab in 1..2) vm.tab = 0 }
     LaunchedEffect(vm.msg) { if (vm.msg != null) { delay(1900); vm.msg = null } }
 
     Surface(Modifier.fillMaxSize(), color = cs.surface, contentColor = cs.onSurface) {
