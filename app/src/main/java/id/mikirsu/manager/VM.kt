@@ -252,14 +252,14 @@ class VM(app: Application) : AndroidViewModel(app) {
         if (installed) { Backend.installScripts(); Backend.keysApply() }
     }
 
-    fun setAccent(i: Int) { accent = i; Store.setS("accent", i.toString()) }
-    fun setAmoled(b: Boolean) { amoled = b; Store.setB("amoled", b) }
+    fun pickAccent(i: Int) { accent = i; Store.setS("accent", i.toString()) }
+    fun pickAmoled(b: Boolean) { amoled = b; Store.setB("amoled", b) }
 
     fun runPreflight() {
         viewModelScope.launch { val (b, w) = Backend.preflight(patchSrc, kmi); pfBlock = b; pfWarn = w }
     }
 
-    fun setKmi(k: String) { kmi = k; runPreflight() }
+    fun pickKmi(k: String) { kmi = k; runPreflight() }
 
     fun pickPatch(u: Uri?, name: String) { patchSrc = u; patchName = name; if (u != null) patchFlash = false; runPreflight() }
 

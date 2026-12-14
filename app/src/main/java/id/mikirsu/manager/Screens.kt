@@ -382,7 +382,7 @@ fun PatchSheet(vm: VM) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("KMI", fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Backend.KMIS.forEach { k -> Chip(k, vm.kmi == k) { vm.setKmi(k) } }
+                        Backend.KMIS.forEach { k -> Chip(k, vm.kmi == k) { vm.pickKmi(k) } }
                     }
                 }
             }
@@ -748,7 +748,7 @@ fun SettingsScreen(vm: VM) {
                             val fill = if (h < 0) Brush.sweepGradient(listOf(Color(0xFFEF5350), Color(0xFFFFCA28), Color(0xFF66BB6A), Color(0xFF29B6F6), Color(0xFF7E57C2), Color(0xFFEF5350)))
                             else SolidColor(Color.hsl(h, 0.6f, 0.55f))
                             Box(
-                                Modifier.size(50.dp).press(CircleShape) { vm.setAccent(i) }.background(fill)
+                                Modifier.size(50.dp).press(CircleShape) { vm.pickAccent(i) }.background(fill)
                                     .border(if (vm.accent == i) 3.dp else 0.dp, cs.onSurface, CircleShape),
                                 Alignment.Center
                             ) { if (vm.accent == i) Ic("check", tint = Color.White) }
@@ -758,7 +758,7 @@ fun SettingsScreen(vm: VM) {
             }
         }
         item(key = "amoled") {
-            Row1(SetDef("gear", "AMOLED hitam", "Latar hitam murni di mode gelap", "amoled", false), rs(8, 8, 8, 8)) { vm.setFlag("amoled", it); vm.setAmoled(it) }
+            Row1(SetDef("gear", "AMOLED hitam", "Latar hitam murni di mode gelap", "amoled", false), rs(8, 8, 8, 8)) { vm.setFlag("amoled", it); vm.pickAmoled(it) }
         }
         item(key = "haptic") {
             Row1(SetDef("power", "Getar saat ketuk", "Umpan getar halus pada navigasi bawah", "haptic", true), rs(8, 8, 8, 8)) { vm.setFlag("haptic", it) }
