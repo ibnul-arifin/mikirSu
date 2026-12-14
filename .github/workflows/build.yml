@@ -53,7 +53,30 @@ jobs:
           ls -la app/src/main/jniLibs/arm64-v8a/
 
       - name: Build APK rilis (R8, lebih ringan dan mulus)
-        run: gradle assembleRelease --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleRelease --stacktrace --console=plain 2>&1 | tee build.log
+
+      # Bila gagal: tampilkan error kompilasi Kotlin sebagai anotasi + ringkasan, dan simpan lognya
+      - name: Tampilkan error kompilasi
+        if: failure()
+        run: |
+          grep -E '^e: ' build.log | head -60 \
+            | sed -E 's#^e: file://([^ ]*\.kt):([0-9]+):([0-9]+) (.*)#::error file=\1,line=\2,col=\3::\4#' \
+            | sed "s#$GITHUB_WORKSPACE/##" || true
+          {
+            echo '### Error kompilasi'
+            echo '```'
+            grep -E '^e: ' build.log | sed -E 's#file://[^ ]*/(app/src[^ ]*)#\1#' | head -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Simpan log build
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
 
       - name: Ganti nama APK
         run: |
