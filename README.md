@@ -35,7 +35,7 @@ Lokal: taruh `libksud.so` (arm64) di `app/src/main/jniLibs/arm64-v8a/`.
 - Kode belum diuji di perangkat. Kirim log bila ada galat.
 
 ## Pembaruan: keselamatan patch (anti-brick)
-Sebelum patch, mikirSU memeriksa: bootloader tidak terkunci, kernel GKI 5.10+, header image ANDROID! (bukan vendor_boot),
+Sebelum patch, mikirSU memeriksa: kernel GKI 5.10+, header image ANDROID! (bukan vendor_boot),
 ukuran wajar, dan KMI cocok. Jika ada yang merah, patch diblokir.
 - Sumber "Dari perangkat" (butuh root): partisi dicadangkan dulu ke Download, hasil patch divalidasi (header, ukuran, muat di partisi),
   di-flash, lalu dibaca balik dan dicocokkan SHA-256. Bila tidak cocok, cadangan otomatis dikembalikan.

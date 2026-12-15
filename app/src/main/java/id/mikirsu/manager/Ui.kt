@@ -271,11 +271,14 @@ fun NavBar(vm: VM, mod: Modifier) {
         listOf("home", "Beranda", null as Int?, 0),
         listOf("gear", "Setelan", null as Int?, 3)
     )
+    // Belum terpasang: pil ringkas di tengah. Sudah terpasang: melebar penuh.
+    val wide = vm.installed
     Row(
-        mod.fillMaxWidth().padding(horizontal = 12.dp).height(64.dp)
-            .shadow(8.dp, RoundedCornerShape(32.dp)).clip(RoundedCornerShape(32.dp))
-            .background(cs.surfaceContainer).padding(horizontal = 6.dp),
-        Arrangement.SpaceAround, Alignment.CenterVertically
+        mod.then(if (wide) Modifier.fillMaxWidth().padding(horizontal = 12.dp) else Modifier)
+            .height(64.dp).shadow(8.dp, RoundedCornerShape(32.dp)).clip(RoundedCornerShape(32.dp))
+            .background(cs.surfaceContainer).padding(horizontal = if (wide) 6.dp else 8.dp)
+            .animateContentSize(spring(0.8f, 400f)),
+        if (wide) Arrangement.SpaceAround else Arrangement.spacedBy(6.dp), Alignment.CenterVertically
     ) {
         items.forEach { it ->
             val tabIdx = it[3] as Int

@@ -319,9 +319,6 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
     suspend fun preflight(src: Uri?, kmi: String): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
         val block = mutableListOf<String>(); val warn = mutableListOf<String>()
         fun prop(k: String) = Sh.exec("getprop $k", root = false).text.trim()
-        val locked = prop("ro.boot.flash.locked"); val dev = prop("ro.boot.vbmeta.device_state")
-        if (locked == "1" || dev == "locked") block += "Bootloader masih terkunci: hasil patch tidak akan bisa boot. Buka kunci dulu."
-        else if (locked.isEmpty() && dev.isEmpty()) warn += "Status kunci bootloader tidak terbaca. Pastikan sudah di-unlock."
         val kv = Regex("^(\\d+)\\.(\\d+)").find(System.getProperty("os.version") ?: "")
         if (kv != null) {
             val maj = kv.groupValues[1].toInt(); val min = kv.groupValues[2].toInt()
