@@ -326,6 +326,8 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
         }
         val g = guessKmi()
         if (g.isNotEmpty() && g != kmi) warn += "KMI dipilih ($kmi) beda dengan kernel terdeteksi ($g)."
+        if (!File(Sh.app.applicationInfo.nativeLibraryDir, "lib${kmi}_kernelsu.so").exists())
+            block += "Modul kernel mikirSU untuk $kmi tidak ada di APK ini. Build ulang lewat workflow (job build-lkm)."
         if (prop("ro.product.manufacturer").equals("samsung", true)) warn += "Samsung: flash lewat Odin, dan vbmeta perlu dinonaktifkan."
         if (src == null) {
             if (!Sh.rootOk) block += "Tanpa root, pilih file boot.img atau init_boot.img."
@@ -371,8 +373,15 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
             Sh.exec("cp ${q(bk)} ${q(img.absolutePath)} && chmod 666 ${q(img.absolutePath)}")
             if (!img.exists() || !magicOk(img)) { log("! Dump partisi tidak valid. Dibatalkan."); return@withContext false }
         }
-        log("> ksud boot-patch (KMI $kmi)")
-        val r = Sh.exec("cd ${q(work.absolutePath)} && $k boot-patch -b ${q(img.absolutePath)} --kmi $kmi -o ${q(work.absolutePath)} 2>&1", root = false, onLine = log)
+        // Modul kernel (.ko) khusus mikirSU, dibangun dengan tanda tangan kita sendiri (lihat .github/workflows/build.yml,
+        // job build-lkm) dan diikutkan di APK sebagai lib<KMI>_kernelsu.so. Tanpa ini, ksud memakai modul bawaan yang
+        // hanya mengenali KernelSU Manager resmi, sehingga mikirSU tidak pernah mendapat akses root.
+        val nl = Sh.app.applicationInfo.nativeLibraryDir
+        val moduleSo = File(nl, "lib${kmi}_kernelsu.so")
+        if (!moduleSo.exists()) { log("! Modul kernel untuk $kmi tidak ada di APK ini. Build ulang lewat workflow."); return@withContext false }
+        val ko = File(work, "kernelsu.ko"); moduleSo.copyTo(ko, overwrite = true)
+        log("> ksud boot-patch (KMI $kmi, modul mikirSU)")
+        val r = Sh.exec("cd ${q(work.absolutePath)} && $k boot-patch -b ${q(img.absolutePath)} -m ${q(ko.absolutePath)} --kmi $kmi -o ${q(work.absolutePath)} 2>&1", root = false, onLine = log)
         if (!r.ok) { log("! boot-patch gagal (kode ${r.code})"); return@withContext false }
         val out = work.listFiles()?.filter { it.name.contains("patched") && it.name.endsWith(".img") }?.maxByOrNull { it.lastModified() }
         if (out == null) { log("! File hasil tidak ditemukan"); return@withContext false }

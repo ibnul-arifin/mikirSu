@@ -1,3 +1,7 @@
+java.util.Properties().apply { load(java.io.FileInputStream(rootProject.file("app/keystore/keystore.properties"))) }.let { ks ->
+    extra["mikirKs"] = ks
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -15,13 +19,23 @@ android {
         versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
+    @Suppress("UNCHECKED_CAST")
+    val mikirKs = project.extra["mikirKs"] as java.util.Properties
+    signingConfigs {
+        create("mikir") {
+            storeFile = rootProject.file("app/" + mikirKs.getProperty("storeFile").removePrefix("app/"))
+            storePassword = mikirKs.getProperty("storePassword")
+            keyAlias = mikirKs.getProperty("keyAlias")
+            keyPassword = mikirKs.getProperty("keyPassword")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Rilis ditandatangani kunci debug agar langsung bisa dipasang (tanpa keystore sendiri)
-            signingConfig = signingConfigs.getByName("debug")
+            // Kunci ini mengikat mikirSU ke modul kernel yang dibangun khusus untuknya (lihat app/keystore/README.md)
+            signingConfig = signingConfigs.getByName("mikir")
         }
     }
     compileOptions {

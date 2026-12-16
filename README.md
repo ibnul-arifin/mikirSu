@@ -42,3 +42,31 @@ ukuran wajar, dan KMI cocok. Jika ada yang merah, patch diblokir.
 - Sumber file: salinan asli disimpan ke Download (`mikirsu_original_*.img`) sebelum patch. Simpan baik-baik untuk jaga-jaga.
 - Tombol "Pulihkan" mengembalikan cadangan terakhir dengan verifikasi.
 - Belum dipatch: hanya menu Beranda dan Setelan yang tampil.
+
+## mikirSU adalah manager sungguhan (identitas kernel sendiri)
+mikirSU tidak menumpang KernelSU Manager resmi. Workflow `.github/workflows/build.yml` membangun
+**modul kernel (kernelsu.ko) sendiri untuk tiap KMI**, dengan identitas mikirSU tertanam di dalamnya:
+
+- `KSU_PACKAGE_NAME = id.mikirsu.manager`
+- `KSU_EXPECTED_SIZE` / `KSU_EXPECTED_HASH` = ukuran dan SHA-256 sertifikat tanda tangan `app/keystore/mikirsu-release.jks`
+
+Job `build-lkm` memanggil workflow resmi KernelSU (`tiann/KernelSU/.github/workflows/ddk-lkm.yml@v3.3.2`),
+yang mengompilasi `kernelsu.ko` untuk 8 KMI memakai image kernel GKI yang sudah mereka siapkan. Hasilnya
+diikutkan ke APK sebagai `lib<KMI>_kernelsu.so`. Saat patch, mikirSU memanggil `ksud boot-patch -m <modul-ini>`
+alih-alih memakai modul bawaan ksud (yang hanya mengenali manager resmi).
+
+Konsekuensinya:
+- **APK ini wajib ditandatangani dengan `app/keystore/mikirsu-release.jks`.** Mengganti kunci tanpa membangun
+  ulang modul kernel (dengan hash baru) membuat kernel tidak mengenali mikirSU lagi.
+- Kernel hasil patch mikirSU **hanya** mengenali mikirSU, bukan KernelSU Manager resmi atau manager lain.
+  Sebaliknya, image yang dipatch oleh manager lain tidak akan dikenali mikirSU.
+- Setelah dipatch dan diflash, buka mikirSU: karena kernel mengenalinya sebagai manager, aplikasi langsung
+  punya akses root (tidak perlu "memberi izin" ke diri sendiri). Tab Superuser dipakai untuk mengatur akses
+  root aplikasi **lain**.
+- Build jadi lebih lama (job `build-lkm` mengompilasi 8 modul kernel sebelum APK dibangun); wajar perlu
+  belasan menit.
+- Build-lkm memakai image container publik `ghcr.io/ylarod/ddk-min` milik komunitas KernelSU, bukan Anthropic
+  atau mikirSU, jadi tunduk pada ketersediaan image tersebut.
+
+Ganti kunci ini kapan pun kamu mau (lihat `app/keystore/README.md`), lalu update nilai
+`KSU_EXPECTED_SIZE`/`KSU_EXPECTED_HASH` di `.github/workflows/build.yml` agar tetap sinkron.
