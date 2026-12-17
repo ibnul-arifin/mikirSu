@@ -187,13 +187,15 @@ fun Home(vm: VM) {
         item(key = "info") {
             Pane(RoundedCornerShape(28.dp)) {
                 Column(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
-                    val rows = if (vm.installed) listOf(
+                    val cert = remember { Backend.apkCert() }
+                    val rows = (if (vm.installed) listOf(
                         "Versi manajer" to (i?.manager ?: "-"), "Versi kernel" to (i?.kernel ?: "-"),
                         "ksud" to (i?.ksud ?: "-"), "SELinux" to (i?.selinux ?: "-"),
                         "Pelindung bootloop" to if (i?.guard == true) "Terpasang" else "Belum",
                         "Tombol darurat" to if (i?.keys == true) "Aktif" else "Mati",
                         "Fingerprint" to (i?.fingerprint ?: "-")
-                    ) else listOf("Versi manajer" to (i?.manager ?: BuildConfig.VERSION_NAME), "Versi kernel" to (i?.kernel ?: System.getProperty("os.version").orEmpty()))
+                    ) else listOf("Versi manajer" to (i?.manager ?: BuildConfig.VERSION_NAME), "Versi kernel" to (i?.kernel ?: System.getProperty("os.version").orEmpty()))) +
+                        listOf("Tanda tangan APK" to (cert?.let { "${it.second.take(16)}… (${if (Backend.certMismatch() == null) "cocok" else "TIDAK cocok"})" } ?: "-"))
                     rows.forEach { (k, v) ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(k, color = cs.onSurfaceVariant, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)

@@ -110,6 +110,35 @@ object Store {
 
 object Backend {
     const val BASE = "/data/adb/modules"
+    // Harus sama persis dengan KSU_EXPECTED_SIZE/HASH di .github/workflows/build.yml dan
+    // app/keystore/keystore.properties, dipakai untuk mendiagnosis kecocokan tanda tangan.
+    const val EXPECTED_CERT_SIZE = 891
+    const val EXPECTED_CERT_HASH = "9cd9e560ee1ab4497c35dbd7147d5c222f6e92a1eeea7c9a15e332dc722b9469"
+
+    /** (ukuran, sha256) sertifikat tanda tangan APK yang SEDANG berjalan, dibaca langsung dari PackageManager. */
+    fun apkCert(): Pair<Int, String>? = try {
+        val pm = Sh.app.packageManager
+        val pkg = Sh.app.packageName
+        val der: ByteArray = if (Build.VERSION.SDK_INT >= 28) {
+            val info = pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+            val si = info.signingInfo!!
+            (if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory)[0].toByteArray()
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNATURES).signatures!![0].toByteArray()
+        }
+        der.size to MessageDigest.getInstance("SHA-256").digest(der).joinToString("") { "%02x".format(it) }
+    } catch (e: Exception) { null }
+
+    /** null = cocok / tidak bisa dicek; string = alasan ketidakcocokan, untuk ditampilkan tegas ke pengguna. */
+    fun certMismatch(): String? {
+        val c = apkCert() ?: return null
+        if (c.first == EXPECTED_CERT_SIZE && c.second == EXPECTED_CERT_HASH) return null
+        return "Tanda tangan APK ini (${c.first} byte, ${c.second.take(12)}…) TIDAK COCOK dengan modul kernel " +
+            "($EXPECTED_CERT_SIZE byte, ${EXPECTED_CERT_HASH.take(12)}…). Kernel tidak akan pernah mengenali APK ini " +
+            "sebagai manager sampai keduanya cocok: build ulang APK dan modul kernel dari kunci yang sama."
+    }
+
     const val MD = "/data/adb/mikirsu"
     const val PFD = "/data/adb/post-fs-data.d/mikirsu_bootguard.sh"
     const val SVD = "/data/adb/service.d/mikirsu_service.sh"
@@ -328,6 +357,18 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
         if (g.isNotEmpty() && g != kmi) warn += "KMI dipilih ($kmi) beda dengan kernel terdeteksi ($g)."
         if (!File(Sh.app.applicationInfo.nativeLibraryDir, "lib${kmi}_kernelsu.so").exists())
             block += "Modul kernel mikirSU untuk $kmi tidak ada di APK ini. Build ulang lewat workflow (job build-lkm)."
+        certMismatch()?.let { block += it }
+
+        // Kernel yang SUDAH berisi implementasi root lain (KernelSU/KernelSU-Next/APatch/Magisk/SukiSU)
+        // akan bentrok dengan modul mikirSU yang disuntikkan di atasnya: dua-duanya tidak akan berfungsi.
+        // Image yang dipatch harus berasal dari boot/init_boot STOCK (belum pernah dipatch root apa pun).
+        val osv = System.getProperty("os.version") ?: ""
+        val marker = Regex("(?i)kernelsu|ksu|apatch|sukisu|magisk").find(osv)?.value
+        // Ini hanya mencerminkan kernel yang SEDANG berjalan sekarang (belum tentu sama dengan
+        // file yang mau dipatch, apalagi kalau belum reboot setelah percobaan sebelumnya),
+        // jadi sekadar peringatan, bukan pemblokir.
+        if (marker != null) warn += "Kernel yang sedang aktif sekarang menyebut \"$marker\". Pastikan FILE yang kamu " +
+            "pilih untuk dipatch benar-benar stock (bukan dump dari kernel yang aktif ini)."
         if (prop("ro.product.manufacturer").equals("samsung", true)) warn += "Samsung: flash lewat Odin, dan vbmeta perlu dinonaktifkan."
         if (src == null) {
             if (!Sh.rootOk) block += "Tanpa root, pilih file boot.img atau init_boot.img."
