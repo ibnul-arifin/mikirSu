@@ -9,6 +9,7 @@ on:
  
 permissions:
   contents: write
+  actions: read
  
 env:
   # Identitas tanda tangan mikirSU: harus sama persis dengan app/keystore/keystore.properties.
@@ -113,21 +114,26 @@ jobs:
           cp ksu_x/lib/arm64-v8a/libksud.so app/src/main/jniLibs/arm64-v8a/
  
       # Modul kernel khusus mikirSU hasil job build-lkm di atas, satu per KMI.
+      # Tanpa "pattern": unduh semua artifact run ini (hanya ada 8 .ko di titik ini), lebih tahan
+      # terhadap perbedaan kecil nama/pencocokan glob dibanding memakai "pattern:".
       - name: Ambil modul kernel (.ko) hasil build-lkm
         uses: actions/download-artifact@v4
         with:
-          pattern: 'aarch64-*-lkm'
           path: lkm
  
       - name: Pasang modul kernel ke APK
         run: |
+          echo "Isi folder lkm/ (debug):"
+          find lkm -type f -print || true
           mkdir -p app/src/main/jniLibs/arm64-v8a
-          find lkm -name '*_kernelsu.ko' -print -exec sh -c '
-            for f; do
-              kmi=$(basename "$f" _kernelsu.ko)
-              cp "$f" "app/src/main/jniLibs/arm64-v8a/lib${kmi}_kernelsu.so"
-            done
-          ' sh {} +
+          count=0
+          for f in $(find lkm -name '*_kernelsu.ko'); do
+            kmi=$(basename "$f" _kernelsu.ko)
+            cp "$f" "app/src/main/jniLibs/arm64-v8a/lib${kmi}_kernelsu.so"
+            count=$((count+1))
+          done
+          echo "Modul kernel disalin: $count"
+          [ "$count" -gt 0 ] || { echo "::error::Tidak ada modul kernel (.ko) ditemukan di artifact build-lkm"; exit 1; }
           echo "Isi jniLibs/arm64-v8a:"
           ls -la app/src/main/jniLibs/arm64-v8a/
  
