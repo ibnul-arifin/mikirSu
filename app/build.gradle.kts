@@ -1,11 +1,14 @@
-java.util.Properties().apply { load(java.io.FileInputStream(rootProject.file("app/keystore/keystore.properties"))) }.let { ks ->
-    extra["mikirKs"] = ks
-}
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Kode sebelum blok plugins{} di atas dibatasi Gradle (dikompilasi dalam tahap khusus
+// yang tidak mengenal java.util/java.io biasa), jadi logic ini harus ditaruh di sini,
+// setelah plugins{}, bukan di baris paling atas file.
+val mikirKs = java.util.Properties().apply {
+    load(java.io.FileInputStream(rootProject.file("app/keystore/keystore.properties")))
 }
 
 android {
@@ -19,8 +22,6 @@ android {
         versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
-    @Suppress("UNCHECKED_CAST")
-    val mikirKs = project.extra["mikirKs"] as java.util.Properties
     signingConfigs {
         create("mikir") {
             storeFile = rootProject.file("app/" + mikirKs.getProperty("storeFile").removePrefix("app/"))
