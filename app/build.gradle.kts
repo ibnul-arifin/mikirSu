@@ -1,14 +1,17 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Kode sebelum blok plugins{} di atas dibatasi Gradle (dikompilasi dalam tahap khusus
-// yang tidak mengenal java.util/java.io biasa), jadi logic ini harus ditaruh di sini,
-// setelah plugins{}, bukan di baris paling atas file.
-val mikirKs = java.util.Properties().apply {
-    load(java.io.FileInputStream(rootProject.file("app/keystore/keystore.properties")))
+// Di Gradle Kotlin DSL, "java" di top-level script sudah dipakai sebagai akses ke
+// ekstensi Java plugin, jadi "java.util.Properties()" malah mencari ".util" di
+// ekstensi itu (gagal). Pakai import eksplisit lalu nama pendek, bukan "java.xxx".
+val mikirKs = Properties().apply {
+    load(FileInputStream(rootProject.file("app/keystore/keystore.properties")))
 }
 
 android {
