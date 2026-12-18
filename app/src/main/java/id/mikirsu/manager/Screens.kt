@@ -411,6 +411,13 @@ fun PatchSheet(vm: VM) {
                     PillBtn("log", "Pulihkan") { if (!vm.patching) vm.startRestore() }
                 }
             }
+            PillBtn("gear", "Pasang daemon ksud") { if (!vm.patching) vm.installDaemon() }
+            Text(
+                "Setelah patch, daemon ksud (file di /data/adb/ksud yang dipanggil kernel saat boot) harus ter-" +
+                    "pasang SEBELUM reboot pertama memakai image baru, selagi masih ada akses root dari metode apa " +
+                    "pun. Tanpa ini, root tidak akan pernah aktif walau modul kernel sudah benar.",
+                color = cs.onSurfaceVariant, fontSize = 12.sp
+            )
             if (vm.patching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
             if (vm.plog.isNotEmpty()) Pane(RoundedCornerShape(22.dp), Modifier.padding(top = 6.dp), cs.surfaceContainerHigh) {
                 Text(vm.plog.joinToString("\n"), Modifier.padding(14.dp), fontFamily = FontFamily.Monospace, fontSize = 11.sp)

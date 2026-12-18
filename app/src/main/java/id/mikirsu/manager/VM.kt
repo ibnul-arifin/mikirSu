@@ -274,6 +274,15 @@ class VM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun installDaemon() {
+        plog.clear(); patching = true
+        viewModelScope.launch {
+            val ok = Backend.installDaemon { plog.add(it) }
+            patching = false
+            toast(if (ok) "Daemon terpasang" else "Gagal, lihat log")
+        }
+    }
+
     fun startRestore() {
         plog.clear(); patching = true; patchOk = null
         viewModelScope.launch {

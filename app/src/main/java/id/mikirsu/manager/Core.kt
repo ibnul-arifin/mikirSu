@@ -431,6 +431,7 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
             log("! Hasil patch tidak valid (header/ukuran). Tidak disimpan."); return@withContext false
         }
         log("> Hasil valid: ${out.length() / 1024} KB")
+        installDaemon(log) // best effort: lanjut walau gagal, tetap diberi tahu lewat log di atas
         if (flash && src == null && root) {
             val dev = "/dev/block/by-name/$part$slot"
             val psz = Sh.exec("blockdev --getsize64 $dev").text.trim().toLongOrNull()
@@ -452,6 +453,26 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
         val saved = saveToDownloads(out, "mikirsu_patched_$ts.img")
         log(if (saved != null) "> Disimpan: $saved" else "! Gagal menyimpan ke Download")
         saved != null
+    }
+
+    /**
+     * KernelSU butuh binary daemon di /data/adb/ksud (dipanggil kernel sendiri saat boot,
+     * lewat shim "ksuinit" yang ikut disuntik ke ramdisk). Modul kernel yang sudah aktif TIDAK
+     * CUKUP: tanpa file ini, kernel tidak pernah tahu APK mana yang boleh jadi manager, dan root
+     * tidak akan pernah aktif untuk siapa pun. Ini harus berhasil SEBELUM reboot pertama memakai
+     * boot image yang baru, memakai akses root apa pun yang masih ada saat itu.
+     */
+    suspend fun installDaemon(log: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val k = Sh.ksud ?: run { log("! libksud.so tidak ada di APK."); return@withContext false }
+        if (!Sh.rootOk) {
+            log("! Tidak ada akses root saat ini. Jalankan manual SEBELUM reboot lewat shell root lain (ADB root / recovery):")
+            log("  $k install")
+            return@withContext false
+        }
+        log("> Memasang daemon ksud ke /data/adb/ksud")
+        val r = Sh.exec("$k install 2>&1", root = true, onLine = log)
+        log(if (r.ok) "> Daemon terpasang." else "! Gagal memasang daemon (kode ${r.code}).")
+        r.ok
     }
 
     suspend fun restore(log: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {

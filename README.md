@@ -70,3 +70,22 @@ Konsekuensinya:
 
 Ganti kunci ini kapan pun kamu mau (lihat `app/keystore/README.md`), lalu update nilai
 `KSU_EXPECTED_SIZE`/`KSU_EXPECTED_HASH` di `.github/workflows/build.yml` agar tetap sinkron.
+
+## Penting: daemon ksud harus terpasang sebelum reboot pertama
+Modul kernel (.ko) yang aktif di kernel space TIDAK CUKUP membuat mikirSU dikenali sebagai manager.
+KernelSU juga butuh binary daemon di `/data/adb/ksud`, yang dipanggil KERNEL SENDIRI saat boot
+(lewat shim kecil yang ikut disuntik ke ramdisk saat patch) untuk menentukan APK mana yang sah
+jadi manager. Tanpa file ini, root tidak pernah aktif untuk siapa pun, walau patch-nya sendiri valid.
+
+mikirSU sekarang mencoba memasang daemon ini otomatis (`ksud install`) tepat setelah patch berhasil,
+selama masih ada akses root saat itu (mis. dari metode root lain yang masih aktif di HP sebelum
+diganti). Ada juga tombol manual **"Pasang daemon ksud"** di panel Patch untuk dicoba ulang kapan saja.
+
+**Kalau proses otomatis gagal karena belum ada akses root sama sekali**, jalankan manual lewat shell
+root lain (ADB root, atau shell di custom recovery seperti OrangeFox) **sebelum reboot pertama**
+memakai image hasil patch:
+```
+<path-ke-libksud.so-di-dalam-APK> install
+```
+Path persisnya ada di info aplikasi (`nativeLibraryDir`), biasanya sesuatu seperti
+`/data/app/~~.../id.mikirsu.manager-.../lib/arm64/libksud.so`.
