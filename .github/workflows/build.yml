@@ -1,19 +1,15 @@
 name: Build mikirSU
-
+ 
 on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
-
+ 
 permissions:
   contents: write
-<<<<<<< HEAD
  
-=======
-
->>>>>>> 85d958d (perbaiki posisi kode keystore di build.gradle.kts)
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,24 +17,24 @@ jobs:
     steps:
       - name: Checkout mikirSU
         uses: actions/checkout@v5
-
+ 
       - name: Setup JDK 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
-
+ 
       - name: Siapkan Android SDK
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-35" "build-tools;35.0.0"
-
+ 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
+ 
       # ksud (userspace, bukan kernel) ambil dari rilis resmi: alat ini generik, tidak terikat
       # tanda tangan manager, hanya menjalankan modul .ko yang kita berikan sendiri.
       - name: Ambil libksud.so dari rilis KernelSU
@@ -52,11 +48,7 @@ jobs:
           unzip -o -q ksu.apk 'lib/arm64-v8a/libksud.so' -d ksu_x
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp ksu_x/lib/arm64-v8a/libksud.so app/src/main/jniLibs/arm64-v8a/
-<<<<<<< HEAD
  
-=======
-
->>>>>>> 85d958d (perbaiki posisi kode keystore di build.gradle.kts)
       # Modul kernel (kernelsu.ko) khusus mikirSU, satu per KMI, dibangun langsung di job ini
       # (bukan job/workflow terpisah) supaya hasilnya langsung ada di filesystem yang sama,
       # tanpa bergantung pada upload/download artifact antar-job yang sebelumnya bermasalah.
@@ -65,11 +57,7 @@ jobs:
           set -e
           git clone --depth 1 --branch v3.3.2 https://github.com/tiann/KernelSU.git /tmp/ksu-src
           ls /tmp/ksu-src/kernel
-<<<<<<< HEAD
  
-=======
-
->>>>>>> 85d958d (perbaiki posisi kode keystore di build.gradle.kts)
       - name: Build modul kernel (.ko) untuk tiap KMI
         env:
           PACKAGE_NAME: id.mikirsu.manager
@@ -106,12 +94,12 @@ jobs:
           done
           echo "=== Isi jniLibs/arm64-v8a ==="
           ls -la app/src/main/jniLibs/arm64-v8a/
-
+ 
       - name: Build APK rilis (R8, ditandatangani kunci mikirSU)
         run: |
           set -o pipefail
           gradle assembleRelease --stacktrace --console=plain 2>&1 | tee build.log
-
+ 
       - name: Tampilkan error kompilasi
         if: failure()
         run: |
@@ -124,14 +112,14 @@ jobs:
             grep -E '^e: ' build.log | sed -E 's#file://[^ ]*/(app/src[^ ]*)#\1#' | head -60
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
+ 
       - name: Simpan log build
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
           path: build.log
-
+ 
       - name: Ganti nama APK
         run: |
           echo "Isi folder output:"
@@ -140,15 +128,16 @@ jobs:
           [ -n "$APK" ] || { echo "::error::APK tidak ditemukan"; exit 1; }
           mkdir -p out
           cp "$APK" "out/mikirSU-${GITHUB_RUN_NUMBER}.apk"
-
+ 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: mikirSU-apk
           path: out/*.apk
-
+ 
       - name: Rilis otomatis saat tag v*
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: out/*.apk
+ 
