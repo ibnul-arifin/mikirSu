@@ -34,7 +34,9 @@ data class Tripped(val at: Long, val mods: List<String>)
 
 data class Info(
     val kernel: String, val selinux: String, val fingerprint: String, val manager: String, val ksud: String,
-    val root: Boolean, val guard: Boolean, val keys: Boolean, val tripped: Tripped?
+    val root: Boolean, val guard: Boolean, val keys: Boolean, val tripped: Tripped?,
+    // Modul kernel (LKM) kita terdeteksi aktif oleh kernel, independen dari status "su".
+    val lkmActive: Boolean = false
 )
 
 fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
@@ -155,11 +157,14 @@ object Backend {
         val root = Sh.detect()
         val se = Sh.io("getenforce", root = false).text.ifBlank { "-" }
         val k = Sh.ksud
+        // Query ini TIDAK butuh root: ia bertanya langsung ke kernel "versi KSU berapa", jadi
+        // bisa dipakai untuk memastikan modul kernel benar-benar aktif, terlepas dari apakah
+        // mikirSU sendiri sudah dikenali sebagai manager atau belum.
         val kv = when {
             k == null -> "tidak ada di APK"
-            !root -> "-"
-            else -> Sh.io("$k debug version").text.lines().lastOrNull().orEmpty().ifBlank { "-" }
+            else -> Sh.io("$k debug version", root = false).text.lines().lastOrNull().orEmpty().ifBlank { "-" }
         }
+        val lkmActive = kv.isNotBlank() && kv != "-" && kv.any { it.isDigit() }
         var guard = false; var keys = false; var tr: Tripped? = null
         if (root) {
             guard = Sh.io("[ -f $PFD ]").ok
@@ -168,7 +173,7 @@ object Backend {
             val mods = parts[0].lines().map { it.trim() }.filter { it.isNotEmpty() }
             if (mods.isNotEmpty()) tr = Tripped(parts.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L, mods)
         }
-        return Info(System.getProperty("os.version") ?: "-", se, Build.FINGERPRINT, BuildConfig.VERSION_NAME, kv, root, guard, keys, tr)
+        return Info(System.getProperty("os.version") ?: "-", se, Build.FINGERPRINT, BuildConfig.VERSION_NAME, kv, root, guard, keys, tr, lkmActive)
     }
 
     suspend fun modules(): List<Mod> = withContext(Dispatchers.IO) {
@@ -431,7 +436,8 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
             log("! Hasil patch tidak valid (header/ukuran). Tidak disimpan."); return@withContext false
         }
         log("> Hasil valid: ${out.length() / 1024} KB")
-        installDaemon(log) // best effort: lanjut walau gagal, tetap diberi tahu lewat log di atas
+        log("> Pengenalan manager dilakukan kernel sendiri saat boot, tidak perlu daemon untuk itu.")
+        if (Sh.rootOk) installDaemon(log) // best effort, cuma untuk fitur modul & perkakas tambahan
         if (flash && src == null && root) {
             val dev = "/dev/block/by-name/$part$slot"
             val psz = Sh.exec("blockdev --getsize64 $dev").text.trim().toLongOrNull()

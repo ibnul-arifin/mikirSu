@@ -89,3 +89,19 @@ memakai image hasil patch:
 ```
 Path persisnya ada di info aplikasi (`nativeLibraryDir`), biasanya sesuatu seperti
 `/data/app/~~.../id.mikirsu.manager-.../lib/arm64/libksud.so`.
+
+## Koreksi: pengenalan manager tidak butuh daemon
+Setelah membaca lebih dalam kode kernel KernelSU (`throne_tracker.c`), ternyata pencarian dan
+verifikasi APK manager (cocokkan nama paket + sertifikat) dipanggil LANGSUNG oleh modul kernel
+saat modulnya di-init (`core/init.c` memanggil `track_throne()`), dan dipantau ulang otomatis
+setiap `/data/system/packages.list` berubah (`pkg_observer.c`). Ini proses kernel murni, TIDAK
+bergantung pada daemon `/data/adb/ksud`. Saran sebelumnya (memasang daemon sebelum reboot pertama)
+ditarik sebagai syarat wajib; daemon itu tetap berguna, tapi untuk fitur modul sistem dan
+perkakas tambahan, bukan untuk pengenalan manager dasar.
+
+Beranda sekarang punya kartu diagnosis terpisah: mikirSU bertanya ke kernel "versi KSU berapa"
+lewat `ksud debug version` TANPA syarat root (query ini murni baca, tidak butuh privilege), jadi
+bisa memastikan modul kernel benar-benar aktif terlepas dari apakah mikirSU sudah dikenali sebagai
+manager atau belum. Kalau kartu ini menunjukkan modul TIDAK aktif setelah reboot memakai hasil
+patch baru, itu tanda modul gagal termuat di kernel (soal teknis kernel/KMI/relokasi), bukan soal
+izin atau daemon.

@@ -174,6 +174,7 @@ fun Home(vm: VM) {
             }
         }
         item(key = "hero") { if (vm.installed) Hero(vm) else NotInstalledCard(vm) }
+        if (!vm.installed) item(key = "lkm") { LkmDiag(vm) }
         if (vm.installed) {
             item(key = "stats") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -204,6 +205,29 @@ fun Home(vm: VM) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LkmDiag(vm: VM) {
+    val cs = MaterialTheme.colorScheme
+    val active = vm.info?.lkmActive == true
+    Pane(RoundedCornerShape(24.dp), color = if (active) cs.secondaryContainer else cs.surfaceContainer) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Ic(if (active) "check" else "info", tint = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (active) "Modul kernel mikirSU aktif" else "Modul kernel belum terdeteksi aktif",
+                    fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    color = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant
+                )
+                Text(
+                    if (active) "Kernel mengenali modul ini (ksud: ${vm.info?.ksud}). Kalau status di atas masih \"Tidak terpasang\", tunggu beberapa saat lalu ketuk kartu status untuk memindai ulang."
+                    else "Query ke kernel tidak menjawab. Kalau kamu baru saja reboot pakai hasil patch baru, modulnya mungkin gagal termuat (bukan soal izin, murni soal kernel).",
+                    fontSize = 12.sp, color = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant
+                )
             }
         }
     }
@@ -413,9 +437,9 @@ fun PatchSheet(vm: VM) {
             }
             PillBtn("gear", "Pasang daemon ksud") { if (!vm.patching) vm.installDaemon() }
             Text(
-                "Setelah patch, daemon ksud (file di /data/adb/ksud yang dipanggil kernel saat boot) harus ter-" +
-                    "pasang SEBELUM reboot pertama memakai image baru, selagi masih ada akses root dari metode apa " +
-                    "pun. Tanpa ini, root tidak akan pernah aktif walau modul kernel sudah benar.",
+                "Pengenalan manager dilakukan kernel sendiri saat modul aktif, jadi langkah ini TIDAK wajib " +
+                    "sebelum reboot. Daemon ksud (file di /data/adb/ksud) hanya dibutuhkan untuk fitur modul " +
+                    "sistem dan perkakas tambahan; coba pasang ini setelah root aktif, kapan saja.",
                 color = cs.onSurfaceVariant, fontSize = 12.sp
             )
             if (vm.patching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
