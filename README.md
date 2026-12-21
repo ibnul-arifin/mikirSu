@@ -8,8 +8,16 @@ Root manager bergaya Material You (Kotlin + Jetpack Compose).
 2. Flash hasilnya (fastboot / Odin / TWRP), reboot, buka mikirSU. Karena paket + tanda tangan APK cocok
    dengan yang tertanam di modul kernel, kernel mengenalinya sebagai manager; aplikasi langsung mendapat
    root lewat `libksud.so debug su` (tidak perlu `su` atau `/data/adb/ksud` lebih dulu). Status jadi **Berfungsi**.
-   Setelah root aktif, aplikasi otomatis memasang daemon `/data/adb/ksud`.
+   Setelah root aktif, aplikasi otomatis memasang daemon `/data/adb/ksud` dari `libksud.so` bawaan APK dan
+   memeriksa hash-nya (daemon sisa manager lain, mis. KernelSU Next, diganti; UAPI-nya berbeda).
 3. Setelah terpasang, kartu status yang sama dipakai untuk pindai ulang, patch ulang, dan pulihkan boot asli.
+
+## Catatan build
+- KernelSU v3.3.2 hanya menerima APK Signing Block v2 (`0x7109871a`) dan verity padding (`0x42726577`).
+  Blok SDKP (`0x504b4453`) yang ditambahkan AGP membuat `is_manager: 0` walau sertifikat cocok, jadi
+  workflow membuangnya dengan `scripts/strip_unsupported_apk_blocks.py` lalu memverifikasi ulang APK.
+- KMI dideteksi dari `androidNN` di versi kernel; bila kernel kustom menghapus penanda itu, dipetakan
+  dari versi kernel GKI (5.10 → `android12-5.10`, 5.15 → `android13-5.15`, dst.).
 
 ## Fitur
 - Superuser: tanpa aplikasi sistem, filter All/ROOT/Kustom, Profil Aplikasi, Root Sementara (otomatis dicabut),

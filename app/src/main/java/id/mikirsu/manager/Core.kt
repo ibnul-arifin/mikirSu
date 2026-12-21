@@ -208,7 +208,20 @@ object Backend {
     fun guessKmi(): String {
         val v = System.getProperty("os.version") ?: ""
         val m = Regex("(\\d+\\.\\d+)\\.\\d+.*?android(\\d+)").find(v)
-        return if (m != null) "android${m.groupValues[2]}-${m.groupValues[1]}" else ""
+        if (m != null) return "android${m.groupValues[2]}-${m.groupValues[1]}"
+        // Kernel kustom kadang mengganti localversion GKI sehingga penanda androidNN hilang
+        // dari uname (mis. 5.10.272-comagaytoze-...). Tanpa fallback ini KMI kosong dan
+        // pemanggil jatuh ke android13-5.15 yang salah untuk kernel 5.10.
+        val k = Regex("^(\\d+\\.\\d+)").find(v)?.groupValues?.get(1) ?: return ""
+        return when (k) {
+            "5.10" -> "android12-5.10"
+            "5.15" -> "android13-5.15"
+            "6.1" -> "android14-6.1"
+            "6.6" -> "android15-6.6"
+            "6.12" -> "android16-6.12"
+            "6.18" -> "android17-6.18"
+            else -> ""
+        }
     }
 
     suspend fun info(): Info {
@@ -528,7 +541,19 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
      * mikirSU sendiri diambil lewat `libksud.so debug su` (lihat Sh). Setelah root pertama
      * aktif, VM.refresh memasang daemon ini otomatis; tombol manual tetap tersedia.
      */
-    suspend fun daemonInstalled(): Boolean = Sh.rootOk && Sh.io("[ -f /data/adb/ksud ]", root = true).ok
+    /**
+     * Daemon /data/adb/ksud harus berasal dari libksud.so bawaan APK ini. Manager lain
+     * (mis. KernelSU Next) bisa meninggalkan ksud dengan path sama tetapi UAPI berbeda,
+     * jadi keberadaan file saja tidak cukup: hash-nya harus sama dengan libksud.so APK.
+     */
+    suspend fun daemonInstalled(): Boolean {
+        if (!Sh.rootOk) return false
+        val k = Sh.ksud ?: return false
+        val want = sha256(File(k))
+        val got = Sh.io("sha256sum /data/adb/ksud 2>/dev/null", root = true).text
+            .trim().substringBefore(' ').trim().lowercase()
+        return got == want
+    }
 
     suspend fun installDaemon(log: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
         val k = Sh.ksud ?: run { log("! libksud.so tidak ada di APK."); return@withContext false }
@@ -537,14 +562,16 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
             log("  Manual dari shell root lain: $k install")
             return@withContext false
         }
-        if (Sh.io("[ -f /data/adb/ksud ]", root = true).ok) {
-            log("> Daemon /data/adb/ksud sudah terpasang.")
+        if (daemonInstalled()) {
+            log("> Daemon /data/adb/ksud sudah terpasang dan cocok dengan libksud.so APK ini.")
             return@withContext true
         }
-        log("> Memasang daemon ksud ke /data/adb/ksud")
-        val r = Sh.exec("$k install 2>&1", root = true, onLine = log)
-        log(if (r.ok) "> Daemon terpasang. Reboot agar skrip modul ikut berjalan saat boot." else "! Gagal memasang daemon (kode ${r.code}).")
-        r.ok
+        log("> Memasang daemon /data/adb/ksud dari libksud.so bawaan APK")
+        val r = Sh.exec("${q(k)} install 2>&1", root = true, onLine = log)
+        val ok = r.ok && daemonInstalled()
+        log(if (ok) "> Daemon terpasang dan terverifikasi (hash cocok). Reboot agar skrip modul ikut berjalan saat boot."
+            else "! Gagal memasang daemon (kode ${r.code}).")
+        ok
     }
 
     suspend fun restore(log: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {

@@ -101,6 +101,20 @@ jobs:
         run: |
           set -o pipefail
           gradle assembleRelease --stacktrace --console=plain 2>&1 | tee build.log
+
+      # KernelSU v3.3.2 (kernel/manager/apk_sign.c) menolak APK Signing Block yang
+      # mengandung ID selain signature v2 dan verity padding. AGP menambahkan blok
+      # SDKP (0x504b4453) sehingga APK cocok sertifikat pun dianggap bukan manager.
+      # Blok itu dibuang di sini lalu signature v2 diverifikasi ulang.
+      - name: Buang blok signing yang ditolak kernel v3.3.2
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
+          [ -n "$APK" ] || { echo "::error::APK tidak ditemukan"; exit 1; }
+          python3 scripts/strip_unsupported_apk_blocks.py "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/apk-verify.txt
+          grep -q "9cd9e560ee1ab4497c35dbd7147d5c222f6e92a1eeea7c9a15e332dc722b9469" /tmp/apk-verify.txt \
+            || { echo "::error::Sertifikat APK tidak cocok dengan modul kernel"; exit 1; }
  
       - name: Tampilkan error kompilasi
         if: failure()
