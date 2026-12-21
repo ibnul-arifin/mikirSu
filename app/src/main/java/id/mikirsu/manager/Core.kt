@@ -68,7 +68,7 @@ object Sh {
     private fun run(cand: List<String>, cmd: String, marker: Boolean, onLine: ((String) -> Unit)?): Run {
         val script = if (marker) {
             "printf '\\n$UP_MARK\\n'\n" + cmd +
-                "\n__mikirsu_rc=$?\nprintf '\\n$RC_MARK%s\\n' \"$__mikirsu_rc\"\nexit \"$__mikirsu_rc\"\n"
+                "\n__mikirsu_rc=\$?\nprintf '\\n$RC_MARK%s\\n' \"\$__mikirsu_rc\"\nexit \"\$__mikirsu_rc\"\n"
         } else cmd + "\nexit\n"
         var p: Process? = null
         return try {
