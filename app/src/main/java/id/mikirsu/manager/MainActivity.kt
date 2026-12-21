@@ -121,8 +121,7 @@ class WebUiActivity : ComponentActivity() {
         val wv = WebView(this)
         setContentView(wv)
         Thread {
-            Sh.rootOk = Sh.exec("id -u").text.trim().lines().last() == "0"
-            if (Sh.rootOk) {
+            if (Sh.detectSync()) {
                 Sh.exec("rm -rf ${q(root.absolutePath)}; mkdir -p ${q(root.parent!!)}; cp -r ${q("${Backend.BASE}/$id/webroot")} ${q(root.absolutePath)}; chmod -R 777 ${q(root.absolutePath)}")
             } else {
                 root.mkdirs()

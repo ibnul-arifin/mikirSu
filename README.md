@@ -5,7 +5,10 @@ Root manager bergaya Material You (Kotlin + Jetpack Compose).
 ## Alur pemakaian
 1. **Belum dipatch**: Beranda menampilkan **Tidak terpasang**. Ketuk kartu status, pilih Patch.
    Pilih boot.img / init_boot.img (dari firmware), pilih KMI (terdeteksi otomatis), hasil disimpan ke Download.
-2. Flash hasilnya (fastboot / Odin / TWRP), reboot, buka mikirSU, beri izin root. Status jadi **Berfungsi**.
+2. Flash hasilnya (fastboot / Odin / TWRP), reboot, buka mikirSU. Karena paket + tanda tangan APK cocok
+   dengan yang tertanam di modul kernel, kernel mengenalinya sebagai manager; aplikasi langsung mendapat
+   root lewat `libksud.so debug su` (tidak perlu `su` atau `/data/adb/ksud` lebih dulu). Status jadi **Berfungsi**.
+   Setelah root aktif, aplikasi otomatis memasang daemon `/data/adb/ksud`.
 3. Setelah terpasang, kartu status yang sama dipakai untuk pindai ulang, patch ulang, dan pulihkan boot asli.
 
 ## Fitur
@@ -21,18 +24,21 @@ Root manager bergaya Material You (Kotlin + Jetpack Compose).
 - Menu power: reboot, reboot cepat, **reboot paksa**, recovery, bootloader, download, EDL.
 
 ## Build
-Push ke GitHub; workflow `.github/workflows/build.yml` mengambil `libksud.so` dari rilis KernelSU terbaru
-(sudah membawa magiskboot dan modul kernel semua KMI) lalu membangun APK **rilis** (R8) dan mengunggahnya sebagai artifact.
+Push ke GitHub; workflow `.github/workflows/build.yml` mengambil `libksud.so` dari rilis KernelSU v3.3.2
+(sama dengan versi source kernel) lalu mengompilasi `kernelsu.ko` untuk 8 KMI (memakai Docker `ghcr.io/ylarod/ddk-min`) dengan identitas
+manager mikirSU tertanam di modul, kemudian membangun APK **rilis** (R8) dan mengunggahnya sebagai artifact.
 Lokal: taruh `libksud.so` (arm64) di `app/src/main/jniLibs/arm64-v8a/`.
 
 ## Catatan jujur
-- Izin root sungguhan per aplikasi diputuskan driver di kernel. Daftar izin disimpan di
-  `/data/adb/mikirsu/allow.list`; sambungkan ke kernel di `Backend.syncAllow()` sesuai driver Anda.
+- Tab Superuser untuk aplikasi lain masih menyimpan daftar izin di `/data/adb/mikirsu/allow.list`;
+  daftar itu **belum tersambung ke allowlist kernel KernelSU**, jadi pembatasan root aplikasi lain
+  lewat UI belum ditegakkan kernel. Yang sudah bekerja: mikirSU dikenali kernel sebagai manager dan
+  mendapat root untuk dirinya sendiri (plus fitur modul/ksud).
 - Opsi ksud (`boot-patch`, `feature set`, `boot-restore`) bisa berbeda antar versi; cek `ksud --help`.
-- Pelindung bootloop memakai `post-fs-data.d` dan `service.d` (didukung KernelSU/Magisk). Urutan terhadap pemasangan modul
-  bisa berbeda antar versi manajer.
+- Pelindung bootloop memakai `post-fs-data.d` dan `service.d` (skrip dijalankan oleh daemon ksud).
+  Urutan terhadap pemasangan modul bisa berbeda antar versi manajer.
 - ksud berlisensi GPL-2.0; APK yang membawanya sebaiknya open source.
-- Kode belum diuji di perangkat. Kirim log bila ada galat.
+- Kirim log bila ada galat.
 
 ## Pembaruan: keselamatan patch (anti-brick)
 Sebelum patch, mikirSU memeriksa: kernel GKI 5.10+, header image ANDROID! (bukan vendor_boot),
@@ -45,15 +51,16 @@ ukuran wajar, dan KMI cocok. Jika ada yang merah, patch diblokir.
 
 ## mikirSU adalah manager sungguhan (identitas kernel sendiri)
 mikirSU tidak menumpang KernelSU Manager resmi. Workflow `.github/workflows/build.yml` membangun
-**modul kernel (kernelsu.ko) sendiri untuk tiap KMI**, dengan identitas mikirSU tertanam di dalamnya:
+**modul kernel (kernelsu.ko) sendiri untuk tiap KMI** dari source KernelSU v3.3.2, dengan identitas
+mikirSU tertanam di dalamnya:
 
 - `KSU_PACKAGE_NAME = id.mikirsu.manager`
 - `KSU_EXPECTED_SIZE` / `KSU_EXPECTED_HASH` = ukuran dan SHA-256 sertifikat tanda tangan `app/keystore/mikirsu-release.jks`
+  (891 byte, `9cd9e560...b9469`)
 
-Job `build-lkm` memanggil workflow resmi KernelSU (`tiann/KernelSU/.github/workflows/ddk-lkm.yml@v3.3.2`),
-yang mengompilasi `kernelsu.ko` untuk 8 KMI memakai image kernel GKI yang sudah mereka siapkan. Hasilnya
-diikutkan ke APK sebagai `lib<KMI>_kernelsu.so`. Saat patch, mikirSU memanggil `ksud boot-patch -m <modul-ini>`
-alih-alih memakai modul bawaan ksud (yang hanya mengenali manager resmi).
+Modul dibangun langsung di job `build` (Docker `ddk-min`) lalu diikutkan ke APK sebagai
+`lib<KMI>_kernelsu.so`. Saat patch, mikirSU memanggil `ksud boot-patch -m <modul-ini>` alih-alih
+memakai modul bawaan ksud (yang hanya mengenali manager resmi).
 
 Konsekuensinya:
 - **APK ini wajib ditandatangani dengan `app/keystore/mikirsu-release.jks`.** Mengganti kunci tanpa membangun
@@ -62,46 +69,36 @@ Konsekuensinya:
   Sebaliknya, image yang dipatch oleh manager lain tidak akan dikenali mikirSU.
 - Setelah dipatch dan diflash, buka mikirSU: karena kernel mengenalinya sebagai manager, aplikasi langsung
   punya akses root (tidak perlu "memberi izin" ke diri sendiri). Tab Superuser dipakai untuk mengatur akses
-  root aplikasi **lain**.
-- Build jadi lebih lama (job `build-lkm` mengompilasi 8 modul kernel sebelum APK dibangun); wajar perlu
-  belasan menit.
-- Build-lkm memakai image container publik `ghcr.io/ylarod/ddk-min` milik komunitas KernelSU, bukan Anthropic
+  root aplikasi **lain** (lihat catatan jujur di atas soal status integrasinya).
+- Build jadi lebih lama (8 modul kernel dikompilasi sebelum APK dibangun); wajar perlu belasan menit.
+- Build memakai image container publik `ghcr.io/ylarod/ddk-min` milik komunitas KernelSU, bukan Anthropic
   atau mikirSU, jadi tunduk pada ketersediaan image tersebut.
 
 Ganti kunci ini kapan pun kamu mau (lihat `app/keystore/README.md`), lalu update nilai
-`KSU_EXPECTED_SIZE`/`KSU_EXPECTED_HASH` di `.github/workflows/build.yml` agar tetap sinkron.
+`EXPECTED_SIZE`/`EXPECTED_HASH` di `.github/workflows/build.yml` dan `Backend.EXPECTED_CERT_*` di `Core.kt`
+agar tetap sinkron.
 
-## Penting: daemon ksud harus terpasang sebelum reboot pertama
-Modul kernel (.ko) yang aktif di kernel space TIDAK CUKUP membuat mikirSU dikenali sebagai manager.
-KernelSU juga butuh binary daemon di `/data/adb/ksud`, yang dipanggil KERNEL SENDIRI saat boot
-(lewat shim kecil yang ikut disuntik ke ramdisk saat patch) untuk menentukan APK mana yang sah
-jadi manager. Tanpa file ini, root tidak pernah aktif untuk siapa pun, walau patch-nya sendiri valid.
+## Root manager, `su`, dan daemon ksud
+Ada tiga hal berbeda yang sering tertukar:
 
-mikirSU sekarang mencoba memasang daemon ini otomatis (`ksud install`) tepat setelah patch berhasil,
-selama masih ada akses root saat itu (mis. dari metode root lain yang masih aktif di HP sebelum
-diganti). Ada juga tombol manual **"Pasang daemon ksud"** di panel Patch untuk dicoba ulang kapan saja.
+1. **Pengenalan manager oleh kernel.** Modul kernel mencari APK dengan paket `id.mikirsu.manager` di
+   `/data/app`, lalu mencocokkan ukuran + SHA-256 sertifikat APK dengan yang tertanam di modul.
+   Ini murni kerja kernel (pada mode LKM boot, dipicu saat `packages.list` diperbarui setelah zygote
+   start), **tidak butuh daemon `/data/adb/ksud`**.
+2. **Akses root untuk mikirSU sendiri.** Dulu `Sh` memanggil `su`. Padahal `sucompat` KernelSU
+   mengalihkan `/system/bin/su` ke `/data/adb/ksud`; di instalasi baru file itu belum ada (dan memasangnya
+   butuh root) sehingga `su` gagal terus-menerus. Sekarang `Sh` memanggil `libksud.so` milik APK langsung
+   dengan argumen `debug su`: `ksud` meminta root ke kernel lewat ioctl `KSU_IOCTL_GRANT_ROOT`, yang
+   diizinkan untuk manager, lalu mengganti proses dengan `sh` sebagai root. Fallback `su` tetap ada
+   untuk kondisi daemon sudah terpasang.
+3. **Daemon `/data/adb/ksud`.** Dipakai kernel saat boot (rc hook `post-fs-data`, `services`,
+   `boot-completed`) untuk menjalankan skrip modul dan perkakas tambahan. Setelah root pertama aktif,
+   `VM.refresh` menjalankan `ksud install` sekali secara otomatis; tombol **Pasang daemon ksud** tetap
+   tersedia untuk manual. Tanpa daemon, root manager dan `debug su` tetap jalan, tetapi skrip modul
+   belum dijalankan saat boot.
 
-**Kalau proses otomatis gagal karena belum ada akses root sama sekali**, jalankan manual lewat shell
-root lain (ADB root, atau shell di custom recovery seperti OrangeFox) **sebelum reboot pertama**
-memakai image hasil patch:
-```
-<path-ke-libksud.so-di-dalam-APK> install
-```
-Path persisnya ada di info aplikasi (`nativeLibraryDir`), biasanya sesuatu seperti
-`/data/app/~~.../id.mikirsu.manager-.../lib/arm64/libksud.so`.
-
-## Koreksi: pengenalan manager tidak butuh daemon
-Setelah membaca lebih dalam kode kernel KernelSU (`throne_tracker.c`), ternyata pencarian dan
-verifikasi APK manager (cocokkan nama paket + sertifikat) dipanggil LANGSUNG oleh modul kernel
-saat modulnya di-init (`core/init.c` memanggil `track_throne()`), dan dipantau ulang otomatis
-setiap `/data/system/packages.list` berubah (`pkg_observer.c`). Ini proses kernel murni, TIDAK
-bergantung pada daemon `/data/adb/ksud`. Saran sebelumnya (memasang daemon sebelum reboot pertama)
-ditarik sebagai syarat wajib; daemon itu tetap berguna, tapi untuk fitur modul sistem dan
-perkakas tambahan, bukan untuk pengenalan manager dasar.
-
-Beranda sekarang punya kartu diagnosis terpisah: mikirSU bertanya ke kernel "versi KSU berapa"
-lewat `ksud debug version` TANPA syarat root (query ini murni baca, tidak butuh privilege), jadi
-bisa memastikan modul kernel benar-benar aktif terlepas dari apakah mikirSU sudah dikenali sebagai
-manager atau belum. Kalau kartu ini menunjukkan modul TIDAK aktif setelah reboot memakai hasil
-patch baru, itu tanda modul gagal termuat di kernel (soal teknis kernel/KMI/relokasi), bukan soal
-izin atau daemon.
+Beranda punya kartu diagnosis modul kernel: mikirSU menjalankan `ksud debug version` tanpa root
+(ioctl `GET_INFO` diizinkan untuk semua) dan menganggap modul aktif hanya bila versi kernel > 0.
+Kalau kartu menunjukkan modul aktif tetapi status masih "Tidak terpasang", cek apakah APK yang
+terpasang benar-benar build dari kunci yang sama (aplikasi menampilkan peringatan ketidakcocokan
+sertifikat sebelum patch), lalu pindai ulang.

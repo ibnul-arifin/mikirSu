@@ -41,33 +41,91 @@ data class Info(
 
 fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
-/** Eksekusi shell. Root lewat `su`; tanpa root dijalankan sebagai shell biasa. */
+/** Eksekusi shell. Root lewat libksud.so (`debug su`) bila tersedia, lalu `su`; tanpa root dijalankan sebagai shell biasa. */
 object Sh {
     lateinit var app: Context
     @Volatile var rootOk = false
+    @Volatile private var rootShell: List<String>? = null
+    private const val UP_MARK = "@@MIKIRSU_UP@@"
+    private const val RC_MARK = "@@MIKIRSU_RC@@"
 
     fun init(c: Context) { app = c.applicationContext }
 
     val ksud: String? get() = File(app.applicationInfo.nativeLibraryDir, "libksud.so").takeIf { it.exists() }?.absolutePath
 
-    fun exec(cmd: String, root: Boolean = rootOk, onLine: ((String) -> Unit)? = null): Out = try {
-        val p = ProcessBuilder(if (root) "su" else "sh").redirectErrorStream(true).start()
-        p.outputStream.bufferedWriter().use { it.write(cmd + "\nexit\n") }
-        val sb = StringBuilder()
-        p.inputStream.bufferedReader().forEachLine { sb.appendLine(it); onLine?.invoke(it) }
-        Out(p.waitFor(), sb.toString().trim())
-    } catch (e: Exception) {
-        Out(127, e.message ?: "error")
+    // Manager TIDAK bisa mengandalkan `su` di boot pertama: shim su KernelSU menunjuk ke
+    // /data/adb/ksud, file yang justru baru bisa dipasang setelah punya root. libksud.so yang
+    // ikut di APK bisa dipanggil langsung sebagai `libksud.so debug su`: ia meminta root ke
+    // kernel lewat ioctl KSU_IOCTL_GRANT_ROOT. Kernel mengizinkan itu selama APK ini sudah
+    // dikenali sebagai manager (paket + tanda tangan cocok), tanpa perlu daemon atau root lain.
+    private fun rootCandidates(): List<List<String>> = buildList {
+        ksud?.let { add(listOf(it, "debug", "su")) }
+        add(listOf("su"))
     }
+
+    private data class Run(val out: Out, val shellRan: Boolean)
+
+    private fun run(cand: List<String>, cmd: String, marker: Boolean, onLine: ((String) -> Unit)?): Run {
+        val script = if (marker) {
+            "printf '\\n$UP_MARK\\n'\n" + cmd +
+                "\n__mikirsu_rc=$?\nprintf '\\n$RC_MARK%s\\n' \"$__mikirsu_rc\"\nexit \"$__mikirsu_rc\"\n"
+        } else cmd + "\nexit\n"
+        var p: Process? = null
+        return try {
+            val proc = ProcessBuilder(cand).redirectErrorStream(true).start()
+            p = proc
+            // Proses bisa saja sudah keluar (mis. ditolak kernel) saat kita menulis stdin.
+            try { proc.outputStream.bufferedWriter().use { it.write(script) } } catch (_: Exception) {}
+            val sb = StringBuilder()
+            var up = false
+            var rc: Int? = null
+            proc.inputStream.bufferedReader().forEachLine { ln ->
+                val t = if (marker) ln.trim() else ""
+                if (marker && t == UP_MARK) up = true
+                else if (marker && ln.contains(RC_MARK)) {
+                    rc = ln.substringAfter(RC_MARK).trim().toIntOrNull()
+                } else { sb.appendLine(ln); onLine?.invoke(ln) }
+            }
+            val exit = proc.waitFor()
+            if (marker) Run(Out(rc ?: exit, sb.toString().trim()), up || rc != null)
+            else Run(Out(exit, sb.toString().trim()), true)
+        } catch (e: Exception) {
+            Run(Out(127, e.message ?: "error"), false)
+        } finally {
+            runCatching { p?.destroy() }
+        }
+    }
+
+    private fun runRoot(cmd: String, onLine: ((String) -> Unit)?): Out {
+        val cached = rootShell
+        val order = buildList {
+            if (cached != null) add(cached)
+            rootCandidates().forEach { if (it != cached) add(it) }
+        }
+        var last = Out(127, "tidak ada shell root")
+        for (c in order) {
+            val r = run(c, cmd, marker = true, onLine = onLine)
+            if (r.shellRan) { rootShell = c; return r.out }
+            last = r.out
+        }
+        if (cached != null) rootShell = null
+        return Out(127, last.text.ifBlank { "gagal mendapatkan root" })
+    }
+
+    fun exec(cmd: String, root: Boolean = rootOk, onLine: ((String) -> Unit)? = null): Out =
+        if (root) runRoot(cmd, onLine)
+        else run(listOf("sh"), cmd, marker = false, onLine = onLine).out
 
     suspend fun io(cmd: String, root: Boolean = rootOk, onLine: ((String) -> Unit)? = null) =
         withContext(Dispatchers.IO) { exec(cmd, root, onLine) }
 
-    suspend fun detect(): Boolean {
-        val o = io("id -u", root = true)
-        rootOk = o.ok && o.text.trim().lines().last() == "0"
+    fun detectSync(): Boolean {
+        val o = exec("id -u", root = true)
+        rootOk = o.ok && o.text.trim().lines().lastOrNull()?.trim() == "0"
         return rootOk
     }
+
+    suspend fun detect(): Boolean = withContext(Dispatchers.IO) { detectSync() }
 }
 
 object Store {
@@ -164,7 +222,10 @@ object Backend {
             k == null -> "tidak ada di APK"
             else -> Sh.io("$k debug version", root = false).text.lines().lastOrNull().orEmpty().ifBlank { "-" }
         }
-        val lkmActive = kv.isNotBlank() && kv != "-" && kv.any { it.isDigit() }
+        // `ksud debug version` mencetak "Kernel Version: 0" kalau driver tidak ada, jadi jangan
+        // cuma cek ada angka; versi harus > 0 supaya benar-benar menandakan modul aktif.
+        val ver = Regex("Kernel Version:\\s*(\\d+)").find(kv)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val lkmActive = ver > 0
         var guard = false; var keys = false; var tr: Tripped? = null
         if (root) {
             guard = Sh.io("[ -f $PFD ]").ok
@@ -361,7 +422,7 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
         val g = guessKmi()
         if (g.isNotEmpty() && g != kmi) warn += "KMI dipilih ($kmi) beda dengan kernel terdeteksi ($g)."
         if (!File(Sh.app.applicationInfo.nativeLibraryDir, "lib${kmi}_kernelsu.so").exists())
-            block += "Modul kernel mikirSU untuk $kmi tidak ada di APK ini. Build ulang lewat workflow (job build-lkm)."
+            block += "Modul kernel mikirSU untuk $kmi tidak ada di APK ini. Build ulang lewat workflow GitHub Actions."
         certMismatch()?.let { block += it }
 
         // Kernel yang SUDAH berisi implementasi root lain (KernelSU/KernelSU-Next/APatch/Magisk/SukiSU)
@@ -419,8 +480,8 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
             Sh.exec("cp ${q(bk)} ${q(img.absolutePath)} && chmod 666 ${q(img.absolutePath)}")
             if (!img.exists() || !magicOk(img)) { log("! Dump partisi tidak valid. Dibatalkan."); return@withContext false }
         }
-        // Modul kernel (.ko) khusus mikirSU, dibangun dengan tanda tangan kita sendiri (lihat .github/workflows/build.yml,
-        // job build-lkm) dan diikutkan di APK sebagai lib<KMI>_kernelsu.so. Tanpa ini, ksud memakai modul bawaan yang
+        // Modul kernel (.ko) khusus mikirSU, dibangun dengan tanda tangan kita sendiri (lihat .github/workflows/build.yml)
+        // dan diikutkan di APK sebagai lib<KMI>_kernelsu.so. Tanpa ini, ksud memakai modul bawaan yang
         // hanya mengenali KernelSU Manager resmi, sehingga mikirSU tidak pernah mendapat akses root.
         val nl = Sh.app.applicationInfo.nativeLibraryDir
         val moduleSo = File(nl, "lib${kmi}_kernelsu.so")
@@ -462,22 +523,27 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
     }
 
     /**
-     * KernelSU butuh binary daemon di /data/adb/ksud (dipanggil kernel sendiri saat boot,
-     * lewat shim "ksuinit" yang ikut disuntik ke ramdisk). Modul kernel yang sudah aktif TIDAK
-     * CUKUP: tanpa file ini, kernel tidak pernah tahu APK mana yang boleh jadi manager, dan root
-     * tidak akan pernah aktif untuk siapa pun. Ini harus berhasil SEBELUM reboot pertama memakai
-     * boot image yang baru, memakai akses root apa pun yang masih ada saat itu.
+     * Daemon userspace di /data/adb/ksud dipakai kernel saat boot untuk menjalankan skrip
+     * post-fs-data/services (modul, dsb). Ini BUKAN syarat pengenalan manager: root untuk
+     * mikirSU sendiri diambil lewat `libksud.so debug su` (lihat Sh). Setelah root pertama
+     * aktif, VM.refresh memasang daemon ini otomatis; tombol manual tetap tersedia.
      */
+    suspend fun daemonInstalled(): Boolean = Sh.rootOk && Sh.io("[ -f /data/adb/ksud ]", root = true).ok
+
     suspend fun installDaemon(log: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
         val k = Sh.ksud ?: run { log("! libksud.so tidak ada di APK."); return@withContext false }
         if (!Sh.rootOk) {
-            log("! Tidak ada akses root saat ini. Jalankan manual SEBELUM reboot lewat shell root lain (ADB root / recovery):")
-            log("  $k install")
+            log("! Belum ada akses root. Modul kernel harus aktif dan APK ini dikenali sebagai manager (reboot setelah flash).")
+            log("  Manual dari shell root lain: $k install")
             return@withContext false
+        }
+        if (Sh.io("[ -f /data/adb/ksud ]", root = true).ok) {
+            log("> Daemon /data/adb/ksud sudah terpasang.")
+            return@withContext true
         }
         log("> Memasang daemon ksud ke /data/adb/ksud")
         val r = Sh.exec("$k install 2>&1", root = true, onLine = log)
-        log(if (r.ok) "> Daemon terpasang." else "! Gagal memasang daemon (kode ${r.code}).")
+        log(if (r.ok) "> Daemon terpasang. Reboot agar skrip modul ikut berjalan saat boot." else "! Gagal memasang daemon (kode ${r.code}).")
         r.ok
     }
 

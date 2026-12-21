@@ -37,6 +37,7 @@ class VM(app: Application) : AndroidViewModel(app) {
     private val flags = mutableStateMapOf<String, Boolean>()
     private val nums = mutableStateMapOf<String, Int>()
     private val labels = HashMap<String, String>()
+    private var daemonAutoTried = false
 
     // dialog keluaran (aksi modul / pasang zip)
     var outTitle by mutableStateOf<String?>(null)
@@ -97,6 +98,16 @@ class VM(app: Application) : AndroidViewModel(app) {
             // pasang pelindung bootloop + tombol darurat otomatis saat root pertama kali terdeteksi
             if (i.root && !i.guard && !Store.b("guard_removed", false)) {
                 Backend.installScripts(); Backend.keysApply(); i = Backend.info()
+            }
+            // root manager sudah didapat lewat `libksud.so debug su`; sekarang pasang daemon
+            // /data/adb/ksud sekali saja supaya skrip post-fs-data/services/modul ikut jalan.
+            if (i.root && !daemonAutoTried) {
+                daemonAutoTried = true
+                if (!Backend.daemonInstalled()) {
+                    val lines = mutableListOf<String>()
+                    if (Backend.installDaemon { lines.add(it) }) Store.log("Daemon /data/adb/ksud terpasang otomatis")
+                    else Store.log("Pasang daemon otomatis gagal: ${lines.lastOrNull() ?: "-"}")
+                }
             }
             info = i
             mods = Backend.modules()

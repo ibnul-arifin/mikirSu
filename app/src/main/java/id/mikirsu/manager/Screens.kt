@@ -225,7 +225,7 @@ private fun LkmDiag(vm: VM) {
                 )
                 Text(
                     if (active) "Kernel mengenali modul ini (ksud: ${vm.info?.ksud}). Kalau status di atas masih \"Tidak terpasang\", tunggu beberapa saat lalu ketuk kartu status untuk memindai ulang."
-                    else "Query ke kernel tidak menjawab. Kalau kamu baru saja reboot pakai hasil patch baru, modulnya mungkin gagal termuat (bukan soal izin, murni soal kernel).",
+                    else "Query ke kernel tidak menjawab (versi 0). Kalau kamu baru saja reboot pakai hasil patch baru, modulnya mungkin gagal termuat (bukan soal izin, murni soal kernel).",
                     fontSize = 12.sp, color = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant
                 )
             }
@@ -437,9 +437,9 @@ fun PatchSheet(vm: VM) {
             }
             PillBtn("gear", "Pasang daemon ksud") { if (!vm.patching) vm.installDaemon() }
             Text(
-                "Pengenalan manager dilakukan kernel sendiri saat modul aktif, jadi langkah ini TIDAK wajib " +
-                    "sebelum reboot. Daemon ksud (file di /data/adb/ksud) hanya dibutuhkan untuk fitur modul " +
-                    "sistem dan perkakas tambahan; coba pasang ini setelah root aktif, kapan saja.",
+                "Akses root mikirSU diambil langsung lewat libksud.so (debug su), jadi tidak perlu daemon lebih dulu. " +
+                    "Daemon /data/adb/ksud dipakai kernel saat boot untuk menjalankan skrip modul (post-fs-data/services); " +
+                    "setelah root aktif aplikasi memasangnya otomatis. Tombol di atas untuk memasang manual.",
                 color = cs.onSurfaceVariant, fontSize = 12.sp
             )
             if (vm.patching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))

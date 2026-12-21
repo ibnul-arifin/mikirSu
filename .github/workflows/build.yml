@@ -35,16 +35,18 @@ jobs:
         with:
           gradle-version: '8.9'
  
-      # ksud (userspace, bukan kernel) ambil dari rilis resmi: alat ini generik, tidak terikat
-      # tanda tangan manager, hanya menjalankan modul .ko yang kita berikan sendiri.
+      # ksud (userspace, bukan kernel) diambil dari rilis resmi versi yang SAMA dengan source
+      # kernel di bawah (v3.3.2), supaya UAPI userspace dan kernel tidak bisa saling mendahului
+      # saat KernelSU merilis versi baru. Tool ini generik; ia hanya menjalankan modul .ko
+      # yang kita berikan sendiri.
       - name: Ambil libksud.so dari rilis KernelSU
         run: |
           set -e
-          loc=$(curl -s -o /dev/null -w "%{redirect_url}" https://github.com/tiann/KernelSU/releases/latest)
-          tag=${loc##*/}
+          tag=v3.3.2
           echo "Rilis KernelSU: $tag"
           path=$(curl -sL "https://github.com/tiann/KernelSU/releases/expanded_assets/$tag" | grep -o '/tiann/KernelSU/releases/download/[^"]*\.apk' | head -1)
-          curl -sL -o ksu.apk "https://github.com$path"
+          [ -n "$path" ] || { echo "::error::APK rilis KernelSU $tag tidak ditemukan"; exit 1; }
+          curl -sfL -o ksu.apk "https://github.com$path"
           unzip -o -q ksu.apk 'lib/arm64-v8a/libksud.so' -d ksu_x
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp ksu_x/lib/arm64-v8a/libksud.so app/src/main/jniLibs/arm64-v8a/
