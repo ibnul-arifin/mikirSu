@@ -1,13 +1,9 @@
 #!/system/bin/sh
-# mikirSU pelindung bootloop (post-fs-data.d)
-# Hitung boot yang belum selesai. Jika sudah >= batas, matikan semua modul.
+# mikirSU pelindung bootloop bawaan (post-fs-data.d) — selalu aktif, batas tetap 3x.
+# Hitung boot yang belum selesai. Jika sudah 3x gagal berturut-turut, matikan semua modul.
 D=/data/adb/mikirsu
-CFG=$D/config
+LIMIT=3
 mkdir -p "$D"
-ON=$(grep '^boot_guard=' "$CFG" 2>/dev/null | cut -d= -f2)
-LIMIT=$(grep '^boot_limit=' "$CFG" 2>/dev/null | cut -d= -f2)
-[ "$ON" = "0" ] && exit 0
-[ -n "$LIMIT" ] || LIMIT=3
 N=$(cat "$D/boot_count" 2>/dev/null)
 [ -n "$N" ] || N=0
 if [ "$N" -ge "$LIMIT" ]; then

@@ -24,16 +24,22 @@ Root manager bergaya Material You (Kotlin + Jetpack Compose).
   **Kunci darurat** (ikon gembok: cabut semua izin sekaligus, bisa dipulihkan).
 - Modul: aktif/nonaktif, copot, Aksi, WebUI, pasang zip, **banner selalu tampil bila modul punya**
   (`banner=` di module.prop, atau file banner.png/jpg/webp di folder modul), **profil modul** (simpan/terapkan set modul).
-- **Pelindung bootloop**: boot gagal berulang (batas 2/3/5x) -> semua modul dimatikan otomatis; kartu pemulihan
-  (pulihkan semua / separuh untuk mencari pelaku) muncul di Beranda.
-- **Tombol darurat** (jalan di sisi sistem, tetap hidup saat UI hang):
-  tahan Power N detik = reboot paksa; tahan Vol Atas + Vol Bawah atau Vol Atas + Power = reboot ke recovery.
-- **Skor kesehatan** sistem di Beranda.
+- **Pelindung bootloop** (selalu aktif, tanpa opsi): boot gagal 3x berturut-turut -> semua modul
+  dimatikan otomatis; kartu pemulihan (pulihkan semua / separuh untuk mencari pelaku) muncul di Beranda.
+- **Tombol darurat** (selalu aktif, jalan di sisi sistem, tetap hidup saat UI hang):
+  tahan Power 8 detik = reboot paksa; tahan Vol Atas + Vol Bawah atau Vol Atas + Power 5 detik = reboot ke recovery.
+- **Setelan KernelSU**: `su_compat`, `kernel_umount`, `selinux_hide` (default aktif), `sulog`, `adb_root`,
+  `shell_su_adb_only`. Semua pilihan diterapkan ke kernel lalu disimpan ke `/data/adb/ksu/.feature_config`
+  (`ksud feature save`) agar otomatis dimuat lagi saat boot.
+- **SusFS**: guard LKM SusFS v2.3.0 (dari rilis KernelSU Next v3.4.2, per KMI) dimuat lewat `ksud insmod`
+  agar jejak root, mount, dan simbol kernel disembunyikan. Bisa dinyalakan/dimatikan di Setelan dan
+  otomatis dimuat ulang saat boot lewat `service.d`.
 - Menu power: reboot, reboot cepat, **reboot paksa**, recovery, bootloader, download, EDL.
 
 ## Build
 Push ke GitHub; workflow `.github/workflows/build.yml` mengambil `libksud.so` dari rilis KernelSU v3.3.2
-(sama dengan versi source kernel) lalu mengompilasi `kernelsu.ko` untuk 8 KMI (memakai Docker `ghcr.io/ylarod/ddk-min`) dengan identitas
+(sama dengan versi source kernel), mengunduh `susfs_guard_lkm.ko` per KMI dari rilis KernelSU Next v3.4.2
+(dengan verifikasi SHA-256), lalu mengompilasi `kernelsu.ko` untuk 8 KMI (memakai Docker `ghcr.io/ylarod/ddk-min`) dengan identitas
 manager mikirSU tertanam di modul, kemudian membangun APK **rilis** (R8) dan mengunggahnya sebagai artifact.
 Lokal: taruh `libksud.so` (arm64) di `app/src/main/jniLibs/arm64-v8a/`.
 

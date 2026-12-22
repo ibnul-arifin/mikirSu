@@ -1,12 +1,12 @@
 #!/system/bin/sh
-# mikirSU penjaga tombol darurat (jalan di kernel, tetap hidup walau UI hang)
-#  - Tahan Power N detik                -> reboot paksa
-#  - Tahan Vol Atas + Vol Bawah N detik -> reboot ke recovery
-#  - Tahan Vol Atas + Power N detik     -> reboot ke recovery
+# mikirSU penjaga tombol darurat bawaan (jalan di kernel, tetap hidup walau UI hang)
+#  - Tahan Power 8 detik                      -> reboot paksa
+#  - Tahan Vol Atas + Vol Bawah 5 detik       -> reboot ke recovery
+#  - Tahan Vol Atas + Power 5 detik           -> reboot ke recovery
 D=/data/adb/mikirsu
-CFG=$D/config
 PIDF=$D/keyguard.pid
-cfg() { v=$(grep "^$1=" "$CFG" 2>/dev/null | cut -d= -f2); [ -n "$v" ] && echo "$v" || echo "$2"; }
+FORCE_SEC=8
+REC_SEC=5
 
 case "$1" in
   stop)
@@ -42,15 +42,11 @@ P=0; KU=0; KD=0; TP=0
 arm() {
   [ "$TP" != 0 ] && kill "$TP" 2>/dev/null
   TP=0
-  FS=$(cfg key_force_sec 8)
-  RS=$(cfg key_rec_sec 5)
-  REC=$(cfg key_rec 1)
-  FRC=$(cfg key_force 1)
-  if [ "$REC" = 1 ] && [ "$KU" = 1 ] && { [ "$KD" = 1 ] || [ "$P" = 1 ]; }; then
-    ( sleep "$RS"; act_rec ) &
+  if [ "$KU" = 1 ] && { [ "$KD" = 1 ] || [ "$P" = 1 ]; }; then
+    ( sleep "$REC_SEC"; act_rec ) &
     TP=$!
-  elif [ "$FRC" = 1 ] && [ "$P" = 1 ] && [ "$KU" = 0 ] && [ "$KD" = 0 ]; then
-    ( sleep "$FS"; act_force ) &
+  elif [ "$P" = 1 ] && [ "$KU" = 0 ] && [ "$KD" = 0 ]; then
+    ( sleep "$FORCE_SEC"; act_force ) &
     TP=$!
   fi
 }

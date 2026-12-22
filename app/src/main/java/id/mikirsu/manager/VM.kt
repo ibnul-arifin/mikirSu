@@ -38,6 +38,8 @@ class VM(app: Application) : AndroidViewModel(app) {
     private val nums = mutableStateMapOf<String, Int>()
     private val labels = HashMap<String, String>()
     private var daemonAutoTried = false
+    private var featuresSynced = false
+    private var susfsSynced = false
 
     // dialog keluaran (aksi modul / pasang zip)
     var outTitle by mutableStateOf<String?>(null)
@@ -54,19 +56,6 @@ class VM(app: Application) : AndroidViewModel(app) {
     var patching by mutableStateOf(false)
 
     val installed get() = info?.root == true
-
-    val health: Int
-        get() {
-            val i = info ?: return 0
-            var s = 0
-            if (i.root) s += 30
-            if (i.selinux.equals("Enforcing", true)) s += 20
-            if (i.guard) s += 20
-            if (i.keys) s += 10
-            if (Sh.ksud != null) s += 10
-            if (i.tripped == null) s += 10
-            return s
-        }
 
     init {
         refresh()
@@ -95,18 +84,35 @@ class VM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             scanning = true
             var i = Backend.info()
-            // pasang pelindung bootloop + tombol darurat otomatis saat root pertama kali terdeteksi
-            if (i.root && !i.guard && !Store.b("guard_removed", false)) {
-                Backend.installScripts(); Backend.keysApply(); i = Backend.info()
-            }
-            // root manager sudah didapat lewat `libksud.so debug su`; sekarang pasang daemon
-            // /data/adb/ksud sekali saja supaya skrip post-fs-data/services/modul ikut jalan.
-            if (i.root && !daemonAutoTried) {
-                daemonAutoTried = true
-                if (!Backend.daemonInstalled()) {
-                    val lines = mutableListOf<String>()
-                    if (Backend.installDaemon { lines.add(it) }) Store.log("Daemon /data/adb/ksud terpasang otomatis")
-                    else Store.log("Pasang daemon otomatis gagal: ${lines.lastOrNull() ?: "-"}")
+            if (i.root) {
+                // Pelindung bootloop + tombol darurat selalu aktif; perbarui skrip saat versi baru.
+                if (!i.guard || Store.s("scripts_ver", "") != BuildConfig.VERSION_CODE.toString()) {
+                    Backend.installScripts(); Backend.keysApply(); i = Backend.info()
+                }
+                // Root manager sudah didapat lewat `libksud.so debug su`; pasang daemon
+                // /data/adb/ksud sekali saja supaya skrip post-fs-data/services/modul ikut jalan.
+                if (!daemonAutoTried) {
+                    daemonAutoTried = true
+                    if (!Backend.daemonInstalled()) {
+                        val lines = mutableListOf<String>()
+                        if (Backend.installDaemon { lines.add(it) }) Store.log("Daemon /data/adb/ksud terpasang otomatis")
+                        else Store.log("Pasang daemon otomatis gagal: ${lines.lastOrNull() ?: "-"}")
+                    }
+                }
+                // Terapkan fitur KernelSU pilihan (termasuk selinux_hide & kernel_umount) lalu simpan
+                // supaya ksud memuatnya lagi saat boot.
+                if (!featuresSynced) {
+                    val states = KSU_FEATURES.map { it.key to Store.b(it.key, it.def) }
+                    featuresSynced = Backend.syncFeatures(states)
+                    if (!featuresSynced) Store.log("Sinkronisasi fitur KernelSU gagal")
+                }
+                // Muat/lepas guard LKM SusFS sesuai pilihan.
+                if (!susfsSynced) {
+                    val want = Store.b("susfs", true)
+                    val ok = Backend.susfsApply(want)
+                    susfsSynced = ok || !want
+                    if (want && !ok) Store.log("SusFS gagal dimuat (modul/KMI tidak tersedia)")
+                    i = Backend.info()
                 }
             }
             info = i
@@ -246,21 +252,17 @@ class VM(app: Application) : AndroidViewModel(app) {
         setFlag(key, on)
         if (feature != null) {
             val ok = Backend.feature(feature, on)
-            toast(if (ok) "Fitur $feature diperbarui" else "Disimpan, ksud belum bisa menerapkan fitur ini")
+            toast(if (ok) "Fitur $feature diperbarui" else "Fitur $feature gagal diterapkan")
         }
     }
 
-    /** Pelindung bootloop dan tombol darurat. */
-    fun setGuardFlag(key: String, v: Boolean) = viewModelScope.launch {
+    fun setSusfs(on: Boolean) = viewModelScope.launch {
         if (!installed) { toast("Butuh root. Patch dulu di Beranda"); return@launch }
-        setFlag(key, v); Store.setB("guard_removed", false)
-        Backend.installScripts(); Backend.keysApply()
-        toast(if (v) "Diaktifkan" else "Dimatikan")
-    }
-
-    fun setGuardNum(key: String, n: Int) = viewModelScope.launch {
-        Store.setS(key, n.toString()); nums[key] = n
-        if (installed) { Backend.installScripts(); Backend.keysApply() }
+        setFlag("susfs", on)
+        val ok = Backend.susfsApply(on)
+        if (on && !ok) { toast("SusFS gagal dimuat untuk perangkat ini"); return@launch }
+        toast(if (on) "SusFS aktif" else "SusFS dimatikan")
+        refresh()
     }
 
     fun pickAccent(i: Int) { accent = i; Store.setS("accent", i.toString()) }

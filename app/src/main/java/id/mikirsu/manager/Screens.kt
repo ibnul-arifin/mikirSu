@@ -182,7 +182,6 @@ fun Home(vm: VM) {
                     StatCard(vm.mods.size, "Modul", rs(8, 28, 28, 28), Modifier.weight(1f)) { vm.tab = 2 }
                 }
             }
-            item(key = "health") { Health(vm.health) }
             i?.tripped?.let { tr -> item(key = "trip") { TripCard(vm, tr) } }
         }
         item(key = "info") {
@@ -192,6 +191,7 @@ fun Home(vm: VM) {
                     val rows = (if (vm.installed) listOf(
                         "Versi manajer" to (i?.manager ?: "-"), "Versi kernel" to (i?.kernel ?: "-"),
                         "ksud" to (i?.ksud ?: "-"), "SELinux" to (i?.selinux ?: "-"),
+                        "SusFS" to if (i?.susfs == true) "Aktif (v2.3.0)" else "Nonaktif",
                         "Pelindung bootloop" to if (i?.guard == true) "Terpasang" else "Belum",
                         "Tombol darurat" to if (i?.keys == true) "Aktif" else "Mati",
                         "Fingerprint" to (i?.fingerprint ?: "-")
@@ -280,32 +280,6 @@ private fun StatCard(n: Int, label: String, shape: Shape, mod: Modifier, onClick
 }
 
 @Composable
-private fun Health(score: Int) {
-    val cs = MaterialTheme.colorScheme
-    val a by animateFloatAsState(score / 100f, tween(900), label = "health")
-    Pane(RoundedCornerShape(28.dp)) {
-        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(Modifier.size(72.dp), Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val st = Stroke(width = 11f, cap = StrokeCap.Round)
-                    val tl = Offset(8f, 8f); val sz = Size(size.width - 16f, size.height - 16f)
-                    drawArc(cs.surfaceContainerHighest, 0f, 360f, false, tl, sz, style = st)
-                    drawArc(cs.primary, -90f, 360f * a, false, tl, sz, style = st)
-                }
-                Text("$score", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            }
-            Column {
-                Text("Skor kesehatan", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(
-                    when { score >= 80 -> "Sistem sehat"; score >= 50 -> "Perlu perhatian"; else -> "Rentan" },
-                    color = cs.onSurfaceVariant, fontSize = 13.sp
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun TripCard(vm: VM, tr: Tripped) {
     val cs = MaterialTheme.colorScheme
     Pane(RoundedCornerShape(28.dp), color = cs.tertiaryContainer) {
@@ -362,7 +336,7 @@ private fun Hero(vm: VM) {
                     fontSize = 34.sp, fontWeight = FontWeight.Bold, color = fg
                 )
                 Text(
-                    if (ok) "Versi: ${vm.info?.manager}  ·  ketuk untuk patch" else "Ketuk untuk patch dan pasang",
+                    if (ok) "Versi: ${vm.info?.manager}" else "Ketuk untuk patch dan pasang",
                     fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = fg
                 )
             }
@@ -710,17 +684,22 @@ fun Modules(vm: VM) {
 }
 
 // ================= SETELAN =================
-private data class SetDef(val icon: String, val title: String, val desc: String, val key: String, val def: Boolean, val feature: String? = null)
+@Composable
+private fun GuardInfo(icon: String, title: String, desc: String) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(cs.surfaceContainerHigh), Alignment.Center) { Ic(icon, tint = cs.primary) }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(desc, color = cs.onSurfaceVariant, fontSize = 12.sp)
+        }
+    }
+}
 
 @Composable
 fun SettingsScreen(vm: VM) {
     val cs = MaterialTheme.colorScheme
-    val feats = listOf(
-        SetDef("shield", "Perintah klasik SU", "Izinkan akses Root lewat /system/bin/su pada proses baru", "su_compat", true, "su_compat"),
-        SetDef("layers", "Umount kernel", "Unmount modul dari kernel pada Profil Aplikasi", "kernel_umount", true, "kernel_umount"),
-        SetDef("eye", "Sembunyikan modifikasi SELinux", "Saring hasil /sys/fs/selinux untuk UID aplikasi", "selinux_hide", false, "selinux_hide"),
-        SetDef("log", "Log Su", "Catat permintaan root di kernel dan perubahan izin di aplikasi", "sulog", true, "sulog")
-    )
+    val feats = KSU_FEATURES
     @Composable
     fun Row1(d: SetDef, shape: Shape, onChange: (Boolean) -> Unit) {
         Row(
@@ -735,33 +714,33 @@ fun SettingsScreen(vm: VM) {
             MSwitch(vm.flag(d.key, d.def), onChange)
         }
     }
-    @Composable
-    fun Nums(label: String, key: String, def: Int, opts: List<Int>, unit: String) {
-        Pane(rs(8, 8, 8, 8), color = cs.surfaceContainerHigh) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(label, Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                opts.forEach { n -> Chip("$n$unit", vm.num(key, def) == n) { vm.setGuardNum(key, n) } }
-            }
-        }
-    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item(key = "head") { Column { TopBar(); Title("Setelan", 30) } }
         if (vm.installed) itemsIndexed(feats, key = { _, d -> d.key }) { i, d ->
-            Row1(d, if (i == 0) rs(28, 28, 8, 8) else if (i == feats.lastIndex) rs(8, 8, 28, 28) else rs(8, 8, 8, 8)) { v -> vm.setFeature(d.key, d.feature, v) }
+            Row1(d, if (i == 0) rs(28, 28, 8, 8) else rs(8, 8, 8, 8)) { v -> vm.setFeature(d.key, d.feature, v) }
+        }
+        if (vm.installed) item(key = "susfs") {
+            val active = vm.info?.susfs == true
+            Row1(
+                SetDef(
+                    "eye", "SusFS (sembunyikan root)",
+                    if (active) "Aktif · jejak root, mount, dan simbol kernel disembunyikan"
+                    else "Muat guard LKM SusFS (KernelSU Next v2.3.0)",
+                    "susfs", true
+                ),
+                rs(8, 8, 28, 28)
+            ) { v -> vm.setSusfs(v) }
         }
         if (vm.installed) item(key = "t1") { Text("Keselamatan", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp), color = cs.primary, fontWeight = FontWeight.Bold) }
         if (vm.installed) item(key = "g1") {
-            Row1(SetDef("shield", "Pelindung bootloop", "Boot gagal berulang: semua modul dimatikan otomatis", "boot_guard", true), rs(28, 28, 8, 8)) { vm.setGuardFlag("boot_guard", it) }
+            Pane(rs(28, 28, 8, 8)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    GuardInfo("shield", "Pelindung bootloop", "Selalu aktif · semua modul dimatikan otomatis bila boot gagal 3x")
+                    GuardInfo("power", "Reboot paksa", "Selalu aktif · tahan tombol Power 8 detik")
+                    GuardInfo("refresh", "Recovery paksa", "Selalu aktif · tahan Vol Atas + Vol Bawah, atau Vol Atas + Power, 5 detik")
+                }
+            }
         }
-        if (vm.installed) item(key = "g1n") { Nums("Batas boot gagal", "boot_limit", 3, listOf(2, 3, 5), "x") }
-        if (vm.installed) item(key = "g2") {
-            Row1(SetDef("power", "Reboot paksa tombol Power", "Tahan Power untuk reboot paksa saat UI hang atau crash", "key_force", true), rs(8, 8, 8, 8)) { vm.setGuardFlag("key_force", it) }
-        }
-        if (vm.installed) item(key = "g2n") { Nums("Lama menahan", "key_force_sec", 8, listOf(5, 8, 12), " dtk") }
-        if (vm.installed) item(key = "g3") {
-            Row1(SetDef("refresh", "Recovery paksa", "Tahan Vol Atas + Vol Bawah, atau Vol Atas + Power, untuk reboot ke recovery", "key_rec", true), rs(8, 8, 8, 8)) { vm.setGuardFlag("key_rec", it) }
-        }
-        if (vm.installed) item(key = "g3n") { Nums("Lama menahan", "key_rec_sec", 5, listOf(3, 5, 8), " dtk") }
         if (vm.installed) item(key = "g4") {
             Pane(rs(8, 8, 28, 28), color = cs.surfaceContainerHigh) {
                 Text(

@@ -36,7 +36,21 @@ data class Info(
     val kernel: String, val selinux: String, val fingerprint: String, val manager: String, val ksud: String,
     val root: Boolean, val guard: Boolean, val keys: Boolean, val tripped: Tripped?,
     // Modul kernel (LKM) kita terdeteksi aktif oleh kernel, independen dari status "su".
-    val lkmActive: Boolean = false
+    val lkmActive: Boolean = false,
+    // Guard LKM SusFS (KernelSU Next) termuat: /sys/module/susfs_guard_lkm ada (root-only).
+    val susfs: Boolean = false
+)
+
+data class SetDef(val icon: String, val title: String, val desc: String, val key: String, val def: Boolean, val feature: String? = null)
+
+/** Fitur KernelSU bawaan (ksud feature). key = nama fitur, def = nilai default mikirSU. */
+val KSU_FEATURES = listOf(
+    SetDef("shield", "Perintah klasik SU", "Izinkan akses Root lewat /system/bin/su pada proses baru", "su_compat", true, "su_compat"),
+    SetDef("layers", "Umount kernel", "Unmount modul dari kernel pada Profil Aplikasi", "kernel_umount", true, "kernel_umount"),
+    SetDef("eye", "Sembunyikan modifikasi SELinux", "Saring hasil /sys/fs/selinux untuk UID aplikasi", "selinux_hide", true, "selinux_hide"),
+    SetDef("log", "Log Su", "Catat permintaan root di kernel dan perubahan izin di aplikasi", "sulog", true, "sulog"),
+    SetDef("power", "Root ADB", "Jalankan adbd sebagai root (butuh libadbroot dari daemon ksud)", "adb_root", false, "adb_root"),
+    SetDef("lock", "SU shell hanya dari ADB", "Batasi root untuk UID shell hanya dari sesi adb atau proses root", "shell_su_adb_only", false, "shell_su_adb_only")
 )
 
 fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
@@ -239,15 +253,17 @@ object Backend {
         // cuma cek ada angka; versi harus > 0 supaya benar-benar menandakan modul aktif.
         val ver = Regex("Kernel Version:\\s*(\\d+)").find(kv)?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val lkmActive = ver > 0
-        var guard = false; var keys = false; var tr: Tripped? = null
+        var guard = false; var keys = false; var tr: Tripped? = null; var susfs = false
         if (root) {
             guard = Sh.io("[ -f $PFD ]").ok
             keys = Sh.io("[ -f $MD/keyguard.pid ] && kill -0 \$(cat $MD/keyguard.pid)").ok
+            // Guard LKM melindungi dirinya dari pembacaan non-root, jadi cek lewat shell root.
+            susfs = Sh.io("[ -d /sys/module/susfs_guard_lkm ]", root = true).ok
             val parts = Sh.io("cat $MD/tripped_list 2>/dev/null; echo @@; cat $MD/tripped_at 2>/dev/null").text.split("@@")
             val mods = parts[0].lines().map { it.trim() }.filter { it.isNotEmpty() }
             if (mods.isNotEmpty()) tr = Tripped(parts.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L, mods)
         }
-        return Info(System.getProperty("os.version") ?: "-", se, Build.FINGERPRINT, BuildConfig.VERSION_NAME, kv, root, guard, keys, tr, lkmActive)
+        return Info(System.getProperty("os.version") ?: "-", se, Build.FINGERPRINT, BuildConfig.VERSION_NAME, kv, root, guard, keys, tr, lkmActive, susfs)
     }
 
     suspend fun modules(): List<Mod> = withContext(Dispatchers.IO) {
@@ -340,23 +356,47 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
     suspend fun feature(name: String, on: Boolean): Boolean {
         val k = Sh.ksud ?: return false
         if (!Sh.rootOk) return false
-        return Sh.io("$k feature set $name ${if (on) 1 else 0}").ok
+        // `feature set` hanya mengubah state kernel; `feature save` menulis /data/adb/ksu/.feature_config
+        // agar ksud menerapkannya kembali saat post-fs-data (tanpa save, reboot mengembalikan default).
+        return Sh.io("$k feature set $name ${if (on) 1 else 0} && $k feature save").ok
     }
 
-    // ---------- Pelindung bootloop + tombol darurat ----------
-    suspend fun writeConfig() {
-        if (!Sh.rootOk) return
-        val lines = listOf(
-            "boot_guard=${if (Store.b("boot_guard", true)) 1 else 0}",
-            "boot_limit=${Store.s("boot_limit", "3")}",
-            "key_force=${if (Store.b("key_force", true)) 1 else 0}",
-            "key_force_sec=${Store.s("key_force_sec", "8")}",
-            "key_rec=${if (Store.b("key_rec", true)) 1 else 0}",
-            "key_rec_sec=${Store.s("key_rec_sec", "5")}"
-        )
-        Sh.io("mkdir -p $MD && printf '%s\\n' ${lines.joinToString(" ") { q(it) }} > $MD/config")
+    /** Terapkan semua fitur pilihan mikirSU ke kernel lalu simpan agar persisten setelah reboot. */
+    suspend fun syncFeatures(states: List<Pair<String, Boolean>>): Boolean {
+        val k = Sh.ksud ?: return false
+        if (!Sh.rootOk) return false
+        val cmds = states.joinToString("\n") { (n, on) -> "$k feature set $n ${if (on) 1 else 0} >/dev/null 2>&1 || true" }
+        return Sh.io("$cmds\n$k feature save").ok
     }
 
+    // ---------- SusFS guard LKM (KernelSU Next) ----------
+    suspend fun susfsApply(on: Boolean): Boolean = withContext(Dispatchers.IO) {
+        if (!Sh.rootOk) return@withContext false
+        if (!on) {
+            Sh.io(
+                "/system/bin/rmmod susfs_guard_lkm 2>/dev/null || /data/adb/ksu/bin/busybox rmmod susfs_guard_lkm 2>/dev/null || true\n" +
+                    "rm -f $MD/susfs_guard_lkm.ko\n" +
+                    "[ ! -d /sys/module/susfs_guard_lkm ]",
+                root = true
+            ).ok
+        } else {
+            val k = Sh.ksud ?: return@withContext false
+            val kmi = guessKmi()
+            if (kmi.isEmpty()) return@withContext false
+            val so = File(Sh.app.applicationInfo.nativeLibraryDir, "lib${kmi}_susfs.so")
+            if (!so.exists()) return@withContext false
+            Sh.io(
+                "mkdir -p $MD\n" +
+                    "cp -f ${q(so.absolutePath)} $MD/susfs_guard_lkm.ko && chmod 644 $MD/susfs_guard_lkm.ko\n" +
+                    "if [ ! -d /sys/module/susfs_guard_lkm ]; then ${q(k)} insmod $MD/susfs_guard_lkm.ko >/dev/null 2>&1; fi\n" +
+                    "sleep 1\n" +
+                    "[ -d /sys/module/susfs_guard_lkm ]",
+                root = true
+            ).ok
+        }
+    }
+
+    // ---------- Pelindung bootloop + tombol darurat (selalu aktif, tanpa opsi) ----------
     private fun asset(name: String): File {
         val f = File(Sh.app.cacheDir, name)
         Sh.app.assets.open("scripts/$name").use { i -> f.outputStream().use { i.copyTo(it) } }
@@ -365,23 +405,21 @@ mkdir -p $BASE/§id && unzip -o §Z -d $BASE/§id && echo "Terpasang: §id. Rebo
 
     suspend fun installScripts(): Boolean = withContext(Dispatchers.IO) {
         if (!Sh.rootOk) return@withContext false
-        val b = asset("bootguard.sh"); val s = asset("service.sh"); val k = asset("keyguard.sh")
-        writeConfig()
-        Sh.exec(
+        val b = asset("bootguard.sh"); val s = asset("service.sh"); val k = asset("keyguard.sh"); val u = asset("susfs.sh")
+        val ok = Sh.exec(
             "mkdir -p /data/adb/post-fs-data.d /data/adb/service.d $MD && " +
                 "cp -f ${q(b.path)} $PFD && cp -f ${q(s.path)} $SVD && cp -f ${q(k.path)} $MD/keyguard.sh && " +
-                "chmod 755 $PFD $SVD $MD/keyguard.sh"
+                "cp -f ${q(u.path)} $MD/susfs.sh && chmod 755 $PFD $SVD $MD/keyguard.sh $MD/susfs.sh && " +
+                "rm -f $MD/config"
         ).ok
-    }
-
-    suspend fun removeScripts() {
-        Sh.io("sh $MD/keyguard.sh stop; rm -f $PFD $SVD")
+        if (ok) Store.setS("scripts_ver", BuildConfig.VERSION_CODE.toString())
+        ok
     }
 
     suspend fun keysApply() {
         if (!Sh.rootOk) return
-        val want = Store.b("key_force", true) || Store.b("key_rec", true)
-        Sh.io("sh $MD/keyguard.sh stop; " + if (want) "sh $MD/keyguard.sh start" else "true")
+        // Tombol darurat selalu aktif; restart agar skrip terbaru yang berjalan.
+        Sh.io("sh $MD/keyguard.sh stop; sh $MD/keyguard.sh start")
     }
 
     suspend fun restoreTripped(ids: List<String>, all: List<String>) {

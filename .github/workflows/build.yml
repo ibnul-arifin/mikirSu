@@ -60,6 +60,34 @@ jobs:
           git clone --depth 1 --branch v3.3.2 https://github.com/tiann/KernelSU.git /tmp/ksu-src
           ls /tmp/ksu-src/kernel
  
+      # Guard LKM SusFS dari rilis resmi KernelSU Next v3.4.2 (sumber yang sama dengan
+      # kernel/susfs di repo KernelSU-Next). Dimuat oleh ksud insmod karena butuh resolusi
+      # simbol absolut; v3.3.2 belum punya subcommand `susfs`. Hash dipatok supaya build
+      # tidak pernah memakai biner yang berbeda dari yang diuji di perangkat.
+      - name: Ambil modul SusFS guard LKM (KernelSU Next v3.4.2)
+        run: |
+          set -euo pipefail
+          tag=v3.4.2
+          dest=app/src/main/jniLibs/arm64-v8a
+          mkdir -p "$dest"
+          declare -A sha=(
+            [android12-5.10]=e1d88a2e295409a60cdb31c09e0b2993065b89c8fb9030526aa147663c0d4f0b
+            [android13-5.10]=38da810daf2f8517b5fed5f04554dfbddf7db37c30c778ae7e93ae3d2a104089
+            [android13-5.15]=024aa0de96b9e2d45c7f9a086189d72f95d51028fec6621b48e5f548cd39dc26
+            [android14-5.15]=0bf997fb8d396f8fbe58f79103c9e9e4d5938cbe960541cbb36e7f66e3caf942
+            [android14-6.1]=60fe42d586268a48b10718e1fa08664889e2ffc4099b37adbd57be3572ac16d3
+            [android15-6.6]=d05c38daab46794674aba334c0054292044a491e7056fa79eca5c8dd815e1059
+            [android16-6.12]=4599d9e1fa0f47c81de7bbb04480a0c7816c3f0244374be58e95c0f4b77058cb
+            [android17-6.18]=aa3916450a4d2d514cbd2e3209c7fd0610b23a3b2ad5cca18eacf3a8fcf2d866
+          )
+          for kmi in "${!sha[@]}"; do
+            out="$dest/lib${kmi}_susfs.so"
+            url="https://github.com/KernelSU-Next/KernelSU-Next/releases/download/$tag/${kmi}_susfs_guard_lkm.ko"
+            curl -sfL -o "$out" "$url"
+            echo "${sha[$kmi]}  $out" | sha256sum -c -
+          done
+          ls -la "$dest"/lib*susfs.so
+
       - name: Build modul kernel (.ko) untuk tiap KMI
         env:
           PACKAGE_NAME: id.mikirsu.manager
