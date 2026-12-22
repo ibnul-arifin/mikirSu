@@ -8,14 +8,49 @@ PIDF=$D/keyguard.pid
 FORCE_SEC=8
 REC_SEC=5
 
+# Cari proses "sh <path>/keyguard.sh run" aktif. Satu kali `ps` saja; jangan baca
+# /proc satu per satu karena fork mahal dan start/stop jadi lambat.
+guard_pids() {
+  ps -A -o PID,PPID,ARGS 2>/dev/null | while read -r pid ppid args; do
+    case "$args" in
+      "sh "*"keyguard.sh run"|"sh "*"keyguard.sh run "*) printf '%s\n' "$pid" ;;
+    esac
+  done
+}
+
 case "$1" in
   stop)
-    [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null
+    # Hentikan semua instance lama (termasuk sisa versi sebelumnya) beserta turunannya:
+    # getevent, subshell pipeline, dan timbol reboot (sleep/act_*).
+    PIDS=$(guard_pids)
+    if [ -n "$PIDS" ]; then
+      # ratakan daftar jadi satu baris berspasi agar cocok dengan pola " $ppid "
+      KILL=""
+      for p in $PIDS; do KILL="$KILL $p"; done
+      LIST=$(ps -A -o PID,PPID,ARGS 2>/dev/null)
+      i=0
+      while [ "$i" -lt 4 ]; do
+        i=$((i+1))
+        ADD=""
+        while read -r pid ppid args; do
+          [ -n "$ppid" ] || continue
+          case " $KILL " in
+            *" $ppid "*) case " $KILL " in *" $pid "*) ;; *) ADD="$ADD $pid" ;; esac ;;
+          esac
+        done <<EOF
+$LIST
+EOF
+        [ -n "$ADD" ] || break
+        KILL="$KILL$ADD"
+      done
+      for p in $KILL; do kill "$p" 2>/dev/null; done
+    fi
     rm -f "$PIDF"
     exit 0 ;;
   start)
-    if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then exit 0; fi
-    nohup sh "$0" run >/dev/null 2>&1 &
+    [ -n "$(guard_pids)" ] && exit 0
+    rm -f "$PIDF"
+    setsid sh "$0" run </dev/null >/dev/null 2>&1 &
     exit 0 ;;
 esac
 

@@ -101,8 +101,10 @@ class VM(app: Application) : AndroidViewModel(app) {
                 }
                 // Terapkan fitur KernelSU pilihan (termasuk selinux_hide & kernel_umount) lalu simpan
                 // supaya ksud memuatnya lagi saat boot.
-                if (!featuresSynced) {
-                    val states = KSU_FEATURES.map { it.key to Store.b(it.key, it.def) }
+                if (!featuresSynced && i.features.isNotEmpty()) {
+                    // Lewati fitur yang tidak didukung kernel (mis. shell_su_adb_only di kernel tertentu)
+                    // supaya tidak ada toggle mati dan `feature save` tetap bersih.
+                    val states = KSU_FEATURES.filter { it.key in i.features }.map { it.key to Store.b(it.key, it.def) }
                     featuresSynced = Backend.syncFeatures(states)
                     if (!featuresSynced) Store.log("Sinkronisasi fitur KernelSU gagal")
                 }

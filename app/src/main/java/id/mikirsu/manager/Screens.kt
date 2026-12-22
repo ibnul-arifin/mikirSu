@@ -699,7 +699,8 @@ private fun GuardInfo(icon: String, title: String, desc: String) {
 @Composable
 fun SettingsScreen(vm: VM) {
     val cs = MaterialTheme.colorScheme
-    val feats = KSU_FEATURES
+    val supported = vm.info?.features ?: emptySet()
+    val feats = if (vm.installed) KSU_FEATURES.filter { it.key in supported } else emptyList()
     @Composable
     fun Row1(d: SetDef, shape: Shape, onChange: (Boolean) -> Unit) {
         Row(
@@ -716,7 +717,10 @@ fun SettingsScreen(vm: VM) {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item(key = "head") { Column { TopBar(); Title("Setelan", 30) } }
-        if (vm.installed) itemsIndexed(feats, key = { _, d -> d.key }) { i, d ->
+        if (feats.isNotEmpty()) item(key = "t0") {
+            Text("Fitur KernelSU", Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp), color = cs.primary, fontWeight = FontWeight.Bold)
+        }
+        if (feats.isNotEmpty()) itemsIndexed(feats, key = { _, d -> d.key }) { i, d ->
             Row1(d, if (i == 0) rs(28, 28, 8, 8) else rs(8, 8, 8, 8)) { v -> vm.setFeature(d.key, d.feature, v) }
         }
         if (vm.installed) item(key = "susfs") {
@@ -728,7 +732,7 @@ fun SettingsScreen(vm: VM) {
                     else "Muat guard LKM SusFS (KernelSU Next v2.3.0)",
                     "susfs", true
                 ),
-                rs(8, 8, 28, 28)
+                if (feats.isEmpty()) rs(28, 28, 28, 28) else rs(8, 8, 28, 28)
             ) { v -> vm.setSusfs(v) }
         }
         if (vm.installed) item(key = "t1") { Text("Keselamatan", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp), color = cs.primary, fontWeight = FontWeight.Bold) }

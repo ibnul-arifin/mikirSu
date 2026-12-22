@@ -38,7 +38,9 @@ data class Info(
     // Modul kernel (LKM) kita terdeteksi aktif oleh kernel, independen dari status "su".
     val lkmActive: Boolean = false,
     // Guard LKM SusFS (KernelSU Next) termuat: /sys/module/susfs_guard_lkm ada (root-only).
-    val susfs: Boolean = false
+    val susfs: Boolean = false,
+    // Nama fitur `ksud feature` yang benar-benar didukung kernel yang sedang berjalan.
+    val features: Set<String> = emptySet()
 )
 
 data class SetDef(val icon: String, val title: String, val desc: String, val key: String, val def: Boolean, val feature: String? = null)
@@ -240,7 +242,10 @@ object Backend {
 
     suspend fun info(): Info {
         val root = Sh.detect()
-        val se = Sh.io("getenforce", root = false).text.ifBlank { "-" }
+        // saat selinux_hide aktif, getenforce dari UID aplikasi ditolak; shell root tetap bisa membacanya.
+        val seRaw = Sh.io("getenforce", root = root).text.lines().lastOrNull().orEmpty().trim()
+        val se = if (seRaw.isNotEmpty() && !seRaw.contains("Permission denied", true) && !seRaw.contains("Couldn't", true)) seRaw
+                 else Sh.io("getprop ro.boot.selinux", root = false).text.trim().ifBlank { "-" }
         val k = Sh.ksud
         // Query ini TIDAK butuh root: ia bertanya langsung ke kernel "versi KSU berapa", jadi
         // bisa dipakai untuk memastikan modul kernel benar-benar aktif, terlepas dari apakah
@@ -254,16 +259,23 @@ object Backend {
         val ver = Regex("Kernel Version:\\s*(\\d+)").find(kv)?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val lkmActive = ver > 0
         var guard = false; var keys = false; var tr: Tripped? = null; var susfs = false
+        var feats: Set<String> = emptySet()
         if (root) {
             guard = Sh.io("[ -f $PFD ]").ok
             keys = Sh.io("[ -f $MD/keyguard.pid ] && kill -0 \$(cat $MD/keyguard.pid)").ok
             // Guard LKM melindungi dirinya dari pembacaan non-root, jadi cek lewat shell root.
             susfs = Sh.io("[ -d /sys/module/susfs_guard_lkm ]", root = true).ok
+            // Hanya tampilkan/terapkan fitur yang benar-benar terdaftar di kernel (bukan NOT_SUPPORTED).
+            if (k != null) {
+                val fl = Sh.io("$k feature list 2>/dev/null", root = true).text
+                feats = Regex("""^\[(?:ENABLED|DISABLED)[^\]]*\]\s+([A-Za-z0-9_]+)""", RegexOption.MULTILINE)
+                    .findAll(fl).map { it.groupValues[1] }.toSet()
+            }
             val parts = Sh.io("cat $MD/tripped_list 2>/dev/null; echo @@; cat $MD/tripped_at 2>/dev/null").text.split("@@")
             val mods = parts[0].lines().map { it.trim() }.filter { it.isNotEmpty() }
             if (mods.isNotEmpty()) tr = Tripped(parts.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L, mods)
         }
-        return Info(System.getProperty("os.version") ?: "-", se, Build.FINGERPRINT, BuildConfig.VERSION_NAME, kv, root, guard, keys, tr, lkmActive, susfs)
+        return Info(System.getProperty("os.version") ?: "-", se, Build.FINGERPRINT, BuildConfig.VERSION_NAME, kv, root, guard, keys, tr, lkmActive, susfs, feats)
     }
 
     suspend fun modules(): List<Mod> = withContext(Dispatchers.IO) {

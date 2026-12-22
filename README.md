@@ -29,8 +29,9 @@ Root manager bergaya Material You (Kotlin + Jetpack Compose).
 - **Tombol darurat** (selalu aktif, jalan di sisi sistem, tetap hidup saat UI hang):
   tahan Power 8 detik = reboot paksa; tahan Vol Atas + Vol Bawah atau Vol Atas + Power 5 detik = reboot ke recovery.
 - **Setelan KernelSU**: `su_compat`, `kernel_umount`, `selinux_hide` (default aktif), `sulog`, `adb_root`,
-  `shell_su_adb_only`. Semua pilihan diterapkan ke kernel lalu disimpan ke `/data/adb/ksu/.feature_config`
-  (`ksud feature save`) agar otomatis dimuat lagi saat boot.
+  `shell_su_adb_only` (hanya ditampilkan bila kernel yang berjalan benar-benar mendukungnya). Semua pilihan
+  diterapkan ke kernel lalu disimpan ke `/data/adb/ksu/.feature_config` (`ksud feature save`) agar otomatis
+  dimuat lagi saat boot.
 - **SusFS**: guard LKM SusFS v2.3.0 (dari rilis KernelSU Next v3.4.2, per KMI) dimuat lewat `ksud insmod`
   agar jejak root, mount, dan simbol kernel disembunyikan. Bisa dinyalakan/dimatikan di Setelan dan
   otomatis dimuat ulang saat boot lewat `service.d`.
